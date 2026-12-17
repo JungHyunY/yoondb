@@ -1,0 +1,6 @@
+target/
+**/bin/
+**/obj/
+*.ydb
+benchmarks/
+.vs/

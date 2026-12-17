@@ -1,0 +1,439 @@
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use yoondb_core::{
+    render_diff_capsule, render_snapshot_capsule, CompileRequest, Edge, EmbedStatus, Node,
+    NodeStatus, NodeType, QueryIr, TxMutation, YoonDb,
+};
+use yoondb_embed::{
+    compile_context_lock_free, query_with_text_lock_free, sync_pending_embeddings_lock_free,
+    EmbeddingProvider, OllamaEmbedder, OpenAiCompatEmbedder,
+};
+
+#[derive(Debug, Clone)]
+pub enum EmbedderSpec {
+    Ollama {
+        base_url: String,
+        model: String,
+    },
+    OpenAi {
+        base_url: String,
+        model: String,
+        api_key: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct McpConfig {
+    pub db_path: PathBuf,
+    pub embedder: Option<EmbedderSpec>,
+}
+
+impl McpConfig {
+    pub fn build_provider(&self) -> Option<Box<dyn EmbeddingProvider>> {
+        self.embedder.as_ref().map(|spec| match spec {
+            EmbedderSpec::Ollama { base_url, model } => {
+                Box::new(OllamaEmbedder::new(base_url, model, 15)) as Box<dyn EmbeddingProvider>
+            }
+            EmbedderSpec::OpenAi {
+                base_url,
+                model,
+                api_key,
+            } => Box::new(OpenAiCompatEmbedder::new(
+                base_url,
+                model,
+                api_key.clone(),
+                15,
+            )) as Box<dyn EmbeddingProvider>,
+        })
+    }
+}
+
+fn default_branch() -> String {
+    "main".to_string()
+}
+fn default_node_type() -> NodeType {
+    NodeType::Note
+}
+fn default_node_status() -> NodeStatus {
+    NodeStatus::Active
+}
+fn default_project() -> String {
+    "default".to_string()
+}
+
+#[derive(Deserialize)]
+struct CommitArgs {
+    #[serde(default = "default_branch")]
+    branch: String,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    upsert_nodes: Vec<NodeArg>,
+    #[serde(default)]
+    delete_nodes: Vec<String>,
+    #[serde(default)]
+    upsert_edges: Vec<Edge>,
+    #[serde(default)]
+    delete_edges: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct NodeArg {
+    id: String,
+    #[serde(default = "default_node_type")]
+    node_type: NodeType,
+    #[serde(default = "default_node_status")]
+    status: NodeStatus,
+    #[serde(default = "default_project")]
+    project: String,
+    title: String,
+    content: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    metadata: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct BranchArgs {
+    new_branch: String,
+    from_commit: u64,
+}
+
+#[derive(Deserialize)]
+struct QueryArgs {
+    #[serde(flatten)]
+    ir: QueryIr,
+    #[serde(default)]
+    semantic_text: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CapsuleArgs {
+    #[serde(default)]
+    branch: Option<String>,
+    #[serde(default)]
+    from_commit: Option<u64>,
+    #[serde(default)]
+    to_commit: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct SyncArgs {
+    #[serde(default = "default_branch")]
+    branch: String,
+    #[serde(default = "default_batch")]
+    batch_size: usize,
+}
+
+#[derive(Deserialize)]
+struct CompileArgs {
+    #[serde(flatten)]
+    req: CompileRequest,
+    #[serde(default)]
+    semantic_text: Option<String>,
+}
+
+fn default_batch() -> usize {
+    32
+}
+
+pub fn handle_stdio<R: BufRead, W: Write>(
+    reader: R,
+    mut writer: W,
+    cfg: &McpConfig,
+) -> std::io::Result<()> {
+    for line_res in reader.lines() {
+        let line = line_res?;
+        if line.trim().is_empty() {
+            continue;
+        }
+
+        let req: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                let err_resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": format!("parse error: {e}") }
+                });
+                writeln!(writer, "{err_resp}")?;
+                writer.flush()?;
+                continue;
+            }
+        };
+
+        // JSON-RPC 알림(id 없음)은 응답하지 않음
+        let Some(id) = req.get("id").cloned() else {
+            continue;
+        };
+
+        let method = req
+            .get("method")
+            .and_then(|m| m.as_str())
+            .unwrap_or_default();
+        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+
+        let resp = match method {
+            "initialize" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "yoondb", "version": env!("CARGO_PKG_VERSION") }
+                }
+            }),
+            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+            "tools/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "tools": tool_definitions() }
+            }),
+            "tools/call" => {
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let args = params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                match dispatch_tool(cfg, name, args) {
+                    Ok(text) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "content": [{ "type": "text", "text": text }],
+                            "isError": false
+                        }
+                    }),
+                    Err(err_msg) => json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "result": {
+                            "content": [{ "type": "text", "text": err_msg }],
+                            "isError": true
+                        }
+                    }),
+                }
+            }
+            other => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32601, "message": format!("method not found: {other}") }
+            }),
+        };
+
+        writeln!(writer, "{resp}")?;
+        writer.flush()?;
+    }
+
+    Ok(())
+}
+
+pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String, String> {
+    match name {
+        "ydb_commit" => {
+            let parsed: CommitArgs =
+                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+
+            let mut mutations = Vec::new();
+            for n in parsed.upsert_nodes {
+                mutations.push(TxMutation::UpsertNode(Node {
+                    id: n.id,
+                    node_type: n.node_type,
+                    status: n.status,
+                    project: n.project,
+                    title: n.title,
+                    content: n.content,
+                    tags: n.tags,
+                    metadata: n.metadata.unwrap_or_else(|| json!({})),
+                    embed_status: EmbedStatus::Pending,
+                    updated_at_ms: now,
+                }));
+            }
+            for id in parsed.delete_nodes {
+                mutations.push(TxMutation::DeleteNode(id));
+            }
+            for e in parsed.upsert_edges {
+                mutations.push(TxMutation::UpsertEdge(e));
+            }
+            for id in parsed.delete_edges {
+                mutations.push(TxMutation::DeleteEdge(id));
+            }
+
+            let mut db = YoonDb::open(&cfg.db_path).map_err(|e| e.to_string())?;
+            let commit_id = db
+                .commit(&parsed.branch, parsed.message, mutations)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "commit_id": commit_id, "branch": parsed.branch }).to_string())
+        }
+        "ydb_branch" => {
+            let parsed: BranchArgs =
+                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+            let mut db = YoonDb::open(&cfg.db_path).map_err(|e| e.to_string())?;
+            let commit_id = db
+                .create_branch(&parsed.new_branch, parsed.from_commit)
+                .map_err(|e| e.to_string())?;
+            Ok(json!({ "branch": parsed.new_branch, "commit_id": commit_id }).to_string())
+        }
+        "ydb_query_hybrid" => {
+            let parsed: QueryArgs =
+                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+            let provider = cfg.build_provider();
+            let resp = query_with_text_lock_free(
+                &cfg.db_path,
+                parsed.ir,
+                parsed.semantic_text.as_deref(),
+                provider.as_ref().map(|b| b.as_ref()),
+            )
+            .map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())
+        }
+        "ydb_diff_capsule" => {
+            let parsed: CapsuleArgs =
+                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+            let db = YoonDb::open_read_only(&cfg.db_path).map_err(|e| e.to_string())?;
+            match (parsed.from_commit, parsed.to_commit) {
+                (Some(from_c), Some(to_c)) => {
+                    let diff = db.diff(from_c, to_c).map_err(|e| e.to_string())?;
+                    Ok(render_diff_capsule(&diff))
+                }
+                _ => {
+                    let branch = parsed.branch.unwrap_or_else(default_branch);
+                    let snap = db.snapshot_branch(&branch).map_err(|e| e.to_string())?;
+                    Ok(render_snapshot_capsule(&branch, &snap))
+                }
+            }
+        }
+        "ydb_sync_embeddings" => {
+            let parsed: SyncArgs =
+                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+            let provider = cfg
+                .build_provider()
+                .ok_or_else(|| "embedding endpoint not configured (--ollama-url)".to_string())?;
+            let report = sync_pending_embeddings_lock_free(
+                &cfg.db_path,
+                &parsed.branch,
+                provider.as_ref(),
+                parsed.batch_size,
+            )
+            .map_err(|e| e.to_string())?;
+            serde_json::to_string(&report).map_err(|e| e.to_string())
+        }
+        "ydb_compile_context" => {
+            let parsed: CompileArgs =
+                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+            let provider = cfg.build_provider();
+            let compiled = compile_context_lock_free(
+                &cfg.db_path,
+                parsed.req,
+                parsed.semantic_text.as_deref(),
+                provider.as_ref().map(|b| b.as_ref()),
+            )
+            .map_err(|e| e.to_string())?;
+            serde_json::to_string_pretty(&compiled).map_err(|e| e.to_string())
+        }
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+fn tool_definitions() -> Value {
+    json!([
+        {
+            "name": "ydb_commit",
+            "description": "Atomically commit node/edge mutations to a YoonDB branch.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "branch": { "type": "string", "default": "main" },
+                    "message": { "type": "string" },
+                    "upsert_nodes": { "type": "array" },
+                    "delete_nodes": { "type": "array", "items": { "type": "string" } },
+                    "upsert_edges": { "type": "array" },
+                    "delete_edges": { "type": "array", "items": { "type": "string" } }
+                }
+            }
+        },
+        {
+            "name": "ydb_branch",
+            "description": "Create a CoW branch from a specific commit_id.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["new_branch", "from_commit"],
+                "properties": {
+                    "new_branch": { "type": "string" },
+                    "from_commit": { "type": "integer" }
+                }
+            }
+        },
+        {
+            "name": "ydb_query_hybrid",
+            "description": "Run structured filter + BM25 + semantic vector RRF hybrid search.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "branch": { "type": "string", "default": "main" },
+                    "as_of": { "type": "integer" },
+                    "filter": { "type": "object" },
+                    "lexical": { "type": "string" },
+                    "semantic_text": { "type": "string" },
+                    "limit": { "type": "integer", "default": 10 }
+                }
+            }
+        },
+        {
+            "name": "ydb_diff_capsule",
+            "description": "Export Spartan Markdown context capsule for a branch snapshot or commit diff.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "branch": { "type": "string", "default": "main" },
+                    "from_commit": { "type": "integer" },
+                    "to_commit": { "type": "integer" }
+                }
+            }
+        },
+        {
+            "name": "ydb_sync_embeddings",
+            "description": "Embed pending nodes outside DB lock and commit VectorPatch frames.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "branch": { "type": "string", "default": "main" },
+                    "batch_size": { "type": "integer", "default": 32 }
+                }
+            }
+        },
+        {
+            "name": "ydb_compile_context",
+            "description": "Compile deterministic, token-budgeted 4-section context markdown (Constraint, Antipattern, Exemplar, Core Context + 1-hop dependencies).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "profile": { "type": "string", "enum": ["agent", "small_llm"], "default": "agent" },
+                    "branch": { "type": "string", "default": "main" },
+                    "as_of": { "type": "integer" },
+                    "project": { "type": "string" },
+                    "query": { "type": "string" },
+                    "semantic_text": { "type": "string" },
+                    "tags": { "type": "array", "items": { "type": "string" } },
+                    "limit": { "type": "integer", "default": 6 },
+                    "max_antipatterns": { "type": "integer", "default": 3 },
+                    "max_exemplars": { "type": "integer", "default": 2 },
+                    "max_hops": { "type": "integer", "default": 1 },
+                    "max_tokens": { "type": "integer", "default": 1500 }
+                }
+            }
+        }
+    ])
+}

@@ -1,0 +1,131 @@
+name: Release YoonDB
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.asset_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset_name: windows-x86_64
+            cli_bin: yoondb.exe
+            ffi_lib: yoondb_ffi.dll
+            archive: zip
+            cross: false
+
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            asset_name: macos-aarch64
+            cli_bin: yoondb
+            ffi_lib: libyoondb_ffi.dylib
+            archive: tar.gz
+            cross: false
+
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            asset_name: macos-x86_64
+            cli_bin: yoondb
+            ffi_lib: libyoondb_ffi.dylib
+            archive: tar.gz
+            cross: true
+
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            asset_name: linux-x86_64-gnu
+            cli_bin: yoondb
+            ffi_lib: libyoondb_ffi.so
+            archive: tar.gz
+            cross: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Run workspace tests (native runners)
+        if: ${{ !matrix.cross }}
+        run: cargo test --workspace --locked
+
+      - name: Build release binaries (CLI + FFI)
+        run: cargo build --release --locked --target ${{ matrix.target }} -p yoondb-cli -p yoondb-ffi
+
+      - name: Package archive (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $dir = "dist/yoondb-$tag-${{ matrix.asset_name }}"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.cli_bin }}" "$dir/"
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.ffi_lib }}" "$dir/"
+          if (Test-Path "README.md") { Copy-Item "README.md" "$dir/" }
+          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+          Compress-Archive -Path "$dir/*" -DestinationPath "release-assets/yoondb-$tag-${{ matrix.asset_name }}.zip" -Force
+
+      - name: Package archive (macOS / Linux)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          TAG="${{ github.ref_name }}"
+          DIR="dist/yoondb-${TAG}-${{ matrix.asset_name }}"
+          mkdir -p "$DIR" release-assets
+          cp "target/${{ matrix.target }}/release/${{ matrix.cli_bin }}" "$DIR/"
+          cp "target/${{ matrix.target }}/release/${{ matrix.ffi_lib }}" "$DIR/"
+          [ -f README.md ] && cp README.md "$DIR/" || true
+          tar -czf "release-assets/yoondb-${TAG}-${{ matrix.asset_name }}.tar.gz" -C "$DIR" .
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yoondb-${{ matrix.asset_name }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/*.zip
+            artifacts/*.tar.gz
+            artifacts/SHA256SUMS.txt

@@ -1,0 +1,26 @@
+pub mod capsule;
+pub mod compiler;
+pub mod engine;
+pub mod error;
+pub mod frame;
+pub mod model;
+pub mod search;
+pub mod store;
+pub mod superblock;
+pub mod vector;
+
+pub use capsule::{render_diff_capsule, render_snapshot_capsule};
+pub use compiler::{
+    compile_context_from_state, estimate_tokens, CompileProfile, CompileRequest, CompiledContext,
+};
+pub use engine::{format_node_for_embedding, YoonDb};
+pub use error::{Result, YoonError};
+pub use frame::{FrameHeader, FrameRecord, FrameType};
+pub use model::{
+    CommitOp, CommitRecord, Edge, EdgeType, EmbedStatus, Node, NodeModification, NodeStatus,
+    NodeType, Snapshot, SnapshotDiff, TxMutation,
+};
+pub use search::{tokenize, QueryFilter, QueryIr, SearchHit};
+pub use store::{CommitReceipt, YoonStore};
+pub use superblock::{Superblock, DATA_START_OFFSET, SUPERBLOCK_SIZE};
+pub use vector::{dot_f32_f16, normalize_f32, normalize_to_f16, VectorPatch};
