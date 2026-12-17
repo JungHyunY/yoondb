@@ -39,7 +39,32 @@ class YoonDb:
     def query_hybrid(self, payload: Union[dict[str, Any], str]) -> dict[str, Any]:
         return self._invoke("ydb_query_json", payload)
 
-    def compile_context(self, payload: Union[dict[str, Any], str]) -> dict[str, Any]:
+    def compile_context(
+        self,
+        payload: Union[dict[str, Any], str],
+        *,
+        format: Optional[str] = None,
+        max_per_tag: Optional[int] = None,
+        include_1hop: Optional[bool] = None,
+        stable_prefix_sort: Optional[bool] = None,
+        max_node_tokens: Optional[int] = None,
+        prefer_compact_text: Optional[bool] = None,
+    ) -> dict[str, Any]:
+        if isinstance(payload, dict):
+            req = dict(payload)
+            if format is not None:
+                req.setdefault("format", format)
+            if max_per_tag is not None:
+                req.setdefault("max_per_tag", max_per_tag)
+            if include_1hop is not None:
+                req.setdefault("include_1hop", include_1hop)
+            if stable_prefix_sort is not None:
+                req.setdefault("stable_prefix_sort", stable_prefix_sort)
+            if max_node_tokens is not None:
+                req.setdefault("max_node_tokens", max_node_tokens)
+            if prefer_compact_text is not None:
+                req.setdefault("prefer_compact_text", prefer_compact_text)
+            return self._invoke("ydb_compile_context_json", req)
         return self._invoke("ydb_compile_context_json", payload)
 
     def diff_capsule(self, payload: Union[dict[str, Any], str]) -> dict[str, Any]:

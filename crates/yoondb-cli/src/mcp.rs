@@ -416,22 +416,30 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "ydb_compile_context",
-            "description": "Compile deterministic, token-budgeted 4-section context markdown (Constraint, Antipattern, Exemplar, Core Context + 1-hop dependencies).",
+            "description": "Compile deterministic, token-budgeted context (Constraint, Antipattern, Exemplar, Core Context) in Markdown, Dense, or Xml format.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "profile": { "type": "string", "enum": ["agent", "small_llm"], "default": "agent" },
+                    "profile": { "type": "string", "enum": ["agent", "small_llm", "compact"], "default": "agent" },
+                    "format": { "type": "string", "enum": ["markdown", "dense", "xml"] },
                     "branch": { "type": "string", "default": "main" },
                     "as_of": { "type": "integer" },
                     "project": { "type": "string" },
                     "query": { "type": "string" },
                     "semantic_text": { "type": "string" },
                     "tags": { "type": "array", "items": { "type": "string" } },
+                    "max_rules": { "type": "integer" },
                     "limit": { "type": "integer", "default": 6 },
+                    "max_context": { "type": "integer" },
                     "max_antipatterns": { "type": "integer", "default": 3 },
                     "max_exemplars": { "type": "integer", "default": 2 },
+                    "max_per_tag": { "type": "integer" },
+                    "include_1hop": { "type": "boolean" },
                     "max_hops": { "type": "integer", "default": 1 },
-                    "max_tokens": { "type": "integer", "default": 1500 }
+                    "max_tokens": { "type": "integer", "default": 1500 },
+                    "stable_prefix_sort": { "type": "boolean" },
+                    "max_node_tokens": { "type": "integer" },
+                    "prefer_compact_text": { "type": "boolean" }
                 }
             }
         }

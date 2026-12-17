@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "crc32c",
  "fs2",
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-embed"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-ffi"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
