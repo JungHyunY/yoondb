@@ -31,7 +31,7 @@ fn main() {
         }
         "--help" | "-h" => {
             println!(
-                "Usage:\n  yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n  yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n  yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]\n  yoondb commit --db <file.ydb> --json <json|->\n  yoondb query --db <file.ydb> --json <json|->\n  yoondb compile --db <file.ydb> --json <json|->"
+                "Usage:\n  yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n  yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n  yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]\n  yoondb commit --db <file.ydb> --json <json|-> [--compact-text <text>] (single-node commit only; use per-node metadata.compact_text for batches)\n  yoondb query --db <file.ydb> --json <json|->\n  yoondb compile --db <file.ydb> [--json <json|->] [--profile agent|small_llm|compact] [--format markdown|dense|xml] [--max-per-tag N] [--no-1hop] [--stable-prefix]"
             );
         }
         "mcp" => {
@@ -129,18 +129,23 @@ fn main() {
                         obj.insert("stable_prefix_sort".to_string(), serde_json::Value::Bool(true));
                     }
                 } else if args[1] == "commit" {
-                    if let Some(ct) = arg_value(&args, "--compact-text") {
+                    if let Some(ct) = arg_value(&args, "--compact-text").filter(|s| !s.trim().is_empty()) {
                         if let Some(nodes) = obj.get_mut("upsert_nodes").and_then(|v| v.as_array_mut()) {
-                            for n in nodes {
-                                if let Some(n_obj) = n.as_object_mut() {
-                                    let meta = n_obj
-                                        .entry("metadata")
-                                        .or_insert_with(|| serde_json::json!({}));
-                                    if let Some(m_obj) = meta.as_object_mut() {
-                                        m_obj
-                                            .entry("compact_text")
-                                            .or_insert_with(|| serde_json::Value::String(ct.clone()));
-                                    }
+                            if nodes.len() > 1 {
+                                eprintln!(
+                                    "--compact-text applies a single summary and cannot be used with multi-node batch commits (got {} nodes). Set per-node \"metadata.compact_text\" inside the payload JSON instead.",
+                                    nodes.len()
+                                );
+                                process::exit(1);
+                            }
+                            if let Some(n_obj) = nodes.first_mut().and_then(|v| v.as_object_mut()) {
+                                let meta = n_obj
+                                    .entry("metadata")
+                                    .or_insert_with(|| serde_json::json!({}));
+                                if let Some(m_obj) = meta.as_object_mut() {
+                                    m_obj
+                                        .entry("compact_text")
+                                        .or_insert_with(|| serde_json::Value::String(ct));
                                 }
                             }
                         }
