@@ -33,7 +33,7 @@ fn make_node(id: &str, project: &str, status: NodeStatus, title: &str, content: 
     }
 }
 
-/// 4차원 결정론적 모의 임베더 (축0: SAP/ABAP, 축1: DB/스토리지, 축2: UI/디자인, 축3: 네트워크)
+/// 4차원 결정론적 모의 임베더 (축0: 코드/ORM, 축1: DB/스토리지, 축2: UI/디자인, 축3: 네트워크)
 struct DeterministicEmbedder;
 
 impl EmbeddingProvider for DeterministicEmbedder {
@@ -46,7 +46,7 @@ impl EmbeddingProvider for DeterministicEmbedder {
             .iter()
             .map(|t| {
                 let low = t.to_lowercase();
-                let sap = if low.contains("abap") || low.contains("rfc") || low.contains("내부테이블") || low.contains("오탐") {
+                let sap = if low.contains("orm") || low.contains("sql") || low.contains("내부테이블") || low.contains("오탐") {
                     1.0
                 } else {
                     0.05
@@ -149,7 +149,7 @@ fn hybrid_rrf_search_and_lock_free_vector_sync() {
     let res = query_with_text(
         &db,
         ir,
-        Some("ABAP 내부테이블 DB 오탐 차단 규칙"),
+        Some("ORM 내부테이블 DB 오탐 차단 규칙"),
         Some(&embedder),
     )
     .unwrap();
