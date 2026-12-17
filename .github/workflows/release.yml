@@ -34,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      pypi_version: ${{ steps.meta.outputs.pypi_version }}
       is_dry_run: ${{ steps.meta.outputs.is_dry_run }}
       skip_macos: ${{ steps.meta.outputs.skip_macos }}
       matrix_json: ${{ steps.meta.outputs.matrix_json }}
@@ -52,7 +53,7 @@ jobs:
           INPUT_SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
           python3 - <<'EOF'
-          import json, os
+          import json, os, re
           ref_type = os.environ["REF_TYPE"]
           if ref_type == "tag":
               raw_tag = os.environ["REF_NAME"]
@@ -66,6 +67,28 @@ jobs:
               if skip_mac == "true":
                   print("::warning::skip_macos=true: macOS builds and Homebrew tap update are skipped.")
 
+          def to_pep440(v: str) -> str:
+              if "-" not in v:
+                  return v
+              base, pre = v.split("-", 1)
+              pre_low = pre.lower()
+              if pre_low == "dryrun":
+                  return f"{base}.dev0"
+              m = re.fullmatch(r"(dev|alpha|a|beta|b|rc)\.?(\d+)", pre_low)
+              if m:
+                  tag, num = m.group(1), m.group(2)
+                  mapping = {"dev": ".dev", "alpha": "a", "a": "a", "beta": "b", "b": "b", "rc": "rc"}
+                  return f"{base}{mapping[tag]}{num}"
+              try:
+                  from packaging.version import Version
+                  return str(Version(v))
+              except Exception:
+                  sanitized = re.sub(r"[^0-9a-zA-Z]+", "", pre_low)
+                  return f"{base}.dev0+{sanitized}" if sanitized else f"{base}.dev0"
+
+          pypi_ver = to_pep440(ver)
+          print(f"Resolved version={ver}, pypi_version={pypi_ver}")
+
           matrix = [
               {"os": "windows-latest", "target": "x86_64-pc-windows-msvc", "cargo_target_dir": "x86_64-pc-windows-msvc", "asset_name": "windows-x86_64", "cli_bin": "yoondb.exe", "ffi_lib": "yoondb_ffi.dll", "archive": "zip", "cross": False, "zigbuild": False},
               {"os": "macos-latest", "target": "aarch64-apple-darwin", "cargo_target_dir": "aarch64-apple-darwin", "asset_name": "macos-aarch64", "cli_bin": "yoondb", "ffi_lib": "libyoondb_ffi.dylib", "archive": "tar.gz", "cross": False, "zigbuild": False},
@@ -77,6 +100,7 @@ jobs:
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"version={ver}\n")
+              fh.write(f"pypi_version={pypi_ver}\n")
               fh.write(f"is_dry_run={is_dry}\n")
               fh.write(f"skip_macos={skip_mac}\n")
               fh.write(f"matrix_json={json.dumps(matrix)}\n")
@@ -435,11 +459,36 @@ jobs:
 
       - name: Smoke test local npm packages
         shell: bash
+        env:
+          VER: ${{ needs.resolve-version.outputs.version }}
         run: |
+          UNAME_S=$(uname -s)
+          UNAME_M=$(uname -m)
+          if [ "$UNAME_S" = "Linux" ] && [ "$UNAME_M" = "x86_64" ]; then
+            HOST_PKG="yoondb-cli-linux-x64-gnu-${VER}.tgz"
+          elif [ "$UNAME_S" = "Darwin" ] && [ "$UNAME_M" = "arm64" ]; then
+            HOST_PKG="yoondb-cli-darwin-arm64-${VER}.tgz"
+          elif [ "$UNAME_S" = "Darwin" ] && [ "$UNAME_M" = "x86_64" ]; then
+            HOST_PKG="yoondb-cli-darwin-x64-${VER}.tgz"
+          else
+            echo "::error::Unsupported smoke test runner: $UNAME_S $UNAME_M"
+            exit 1
+          fi
+          ROOT_PKG="yoondb-${VER}.tgz"
+
+          for tgz in "$GITHUB_WORKSPACE/dist/npm"/*.tgz; do
+            base=$(basename "$tgz")
+            if [ "$base" != "$HOST_PKG" ] && [ "$base" != "$ROOT_PKG" ]; then
+              echo "Verifying non-host tarball integrity: $base"
+              tar -tzf "$tgz" >/dev/null
+              tar -xOzf "$tgz" package/package.json | python3 -c 'import json,sys; d=json.load(sys.stdin); print("  OK:", d["name"], d["version"], d.get("os"), d.get("cpu"))'
+            fi
+          done
+
           TMP=$(mktemp -d)
           cd "$TMP"
           npm init -y >/dev/null
-          npm install "$GITHUB_WORKSPACE/dist/npm"/yoondb-cli-linux-x64-gnu-*.tgz "$GITHUB_WORKSPACE/dist/npm"/yoondb-*.tgz
+          npm install "$GITHUB_WORKSPACE/dist/npm/$HOST_PKG" "$GITHUB_WORKSPACE/dist/npm/$ROOT_PKG"
           npx --no-install yoondb --help
           node -e '
             import("yoondb").then(async ({ commit, compile }) => {
@@ -495,7 +544,7 @@ jobs:
           if [[ "${{ needs.resolve-version.outputs.skip_macos }}" == "true" ]]; then
             EXTRA_ARGS="--skip-macos"
           fi
-          python3 scripts/build_python_wheels.py --version "${{ needs.resolve-version.outputs.version }}" --artifacts-dir raw-artifacts --out-dir dist/pypi $EXTRA_ARGS
+          python3 scripts/build_python_wheels.py --version "${{ needs.resolve-version.outputs.pypi_version }}" --artifacts-dir raw-artifacts --out-dir dist/pypi $EXTRA_ARGS
 
       - name: Check wheel metadata with twine
         run: |
