@@ -324,13 +324,13 @@ jobs:
 
       - name: NuGet OIDC Login
         id: nuget-login
-        if: needs.resolve-version.outputs.is_dry_run == 'false' && vars.NUGET_USER != ''
+        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.NUGET_USER != ''
         uses: NuGet/login@v1
         with:
-          user: ${{ vars.NUGET_USER }}
+          user: ${{ secrets.NUGET_USER }}
 
       - name: Publish to NuGet.org
-        if: needs.resolve-version.outputs.is_dry_run == 'false' && vars.NUGET_USER != ''
+        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.NUGET_USER != ''
         run: dotnet nuget push "dist/nuget/*.nupkg" --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
   update-homebrew:
@@ -423,6 +423,7 @@ jobs:
           for pkg in dist/npm/yoondb-cli-*.tgz; do
             npm publish "$pkg" --access public --provenance
           done
+          sleep 5
           ROOT_TGZ=$(ls dist/npm/yoondb-[0-9]*.tgz | head -n 1)
           npm publish "$ROOT_TGZ" --access public --provenance
 

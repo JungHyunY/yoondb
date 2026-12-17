@@ -5,6 +5,7 @@ target/
 *.pyc
 *.ydb
 benchmarks/
+.local-benchmarks/
 dist/
 Formula/
 bindings/csharp/YoonDb/runtimes/
