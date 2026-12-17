@@ -31,7 +31,7 @@ internal static class YoonDbNative
         out IntPtr errOut);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern IntPtr ydb_query_hybrid_json(
+    internal static extern IntPtr ydb_query_json(
         IntPtr handle,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string reqJson,
         out IntPtr errOut);

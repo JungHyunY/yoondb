@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -17,11 +18,28 @@ public sealed record CompileContextRequest(
     [property: JsonPropertyName("max_hops")] int? MaxHops = null,
     [property: JsonPropertyName("max_tokens")] int? MaxTokens = null);
 
+internal sealed record OpenConfigDto(
+    [property: JsonPropertyName("embedder")] EmbedderConfigDto Embedder);
+
+internal sealed record EmbedderConfigDto(
+    [property: JsonPropertyName("provider")] string Provider,
+    [property: JsonPropertyName("base_url")] string BaseUrl,
+    [property: JsonPropertyName("model")] string Model,
+    [property: JsonPropertyName("timeout_secs")] int TimeoutSecs);
+
+[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(CompileContextRequest))]
+[JsonSerializable(typeof(OpenConfigDto))]
+internal sealed partial class YoonDbJsonContext : JsonSerializerContext
+{
+}
+
 /// <summary>
 /// Thread-safe canonical P/Invoke wrapper over native yoondb_ffi.dll.
 /// </summary>
 public sealed class YoonDbClient : IDisposable
 {
+    private const string AotMsg = "Pass a pre-serialized JSON string or CompileContextRequest for Native AOT trimming safety.";
     private IntPtr _handle;
     private readonly object _sync = new();
 
@@ -32,16 +50,9 @@ public sealed class YoonDbClient : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
         string? cfg = string.IsNullOrWhiteSpace(ollamaUrl)
             ? null
-            : JsonSerializer.Serialize(new
-            {
-                embedder = new
-                {
-                    provider = "ollama",
-                    base_url = ollamaUrl,
-                    model = embedModel ?? "bge-m3",
-                    timeout_secs = 15
-                }
-            });
+            : JsonSerializer.Serialize(
+                new OpenConfigDto(new EmbedderConfigDto("ollama", ollamaUrl, embedModel ?? "bge-m3", 15)),
+                YoonDbJsonContext.Default.OpenConfigDto);
 
         var handle = YoonDbNative.ydb_open(dbPath, cfg, out var errPtr);
         if (handle == IntPtr.Zero)
@@ -50,19 +61,34 @@ public sealed class YoonDbClient : IDisposable
         return new YoonDbClient(handle);
     }
 
-    public string CommitJson(object request) => Invoke(YoonDbNative.ydb_commit_json, JsonSerializer.Serialize(request));
-    public string BranchJson(object request) => Invoke(YoonDbNative.ydb_branch_json, JsonSerializer.Serialize(request));
-    public string QueryHybridJson(object request) => Invoke(YoonDbNative.ydb_query_hybrid_json, JsonSerializer.Serialize(request));
-    public string DiffCapsuleJson(object request) => Invoke(YoonDbNative.ydb_diff_capsule_json, JsonSerializer.Serialize(request));
+    public string CommitJson(string reqJson) => Invoke(YoonDbNative.ydb_commit_json, reqJson);
+    public string BranchJson(string reqJson) => Invoke(YoonDbNative.ydb_branch_json, reqJson);
+    public string QueryHybridJson(string reqJson) => Invoke(YoonDbNative.ydb_query_json, reqJson);
+    public string DiffCapsuleJson(string reqJson) => Invoke(YoonDbNative.ydb_diff_capsule_json, reqJson);
     public string CompileContextJson(string reqJson) => Invoke(YoonDbNative.ydb_compile_context_json, reqJson);
-    public string CompileContextJson(CompileContextRequest request) =>
-        Invoke(YoonDbNative.ydb_compile_context_json, JsonSerializer.Serialize(request, s_ignoreNullOptions));
-    public string CompileContextJson(object request) => Invoke(YoonDbNative.ydb_compile_context_json, JsonSerializer.Serialize(request));
 
-    private static readonly JsonSerializerOptions s_ignoreNullOptions = new()
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
+    public string CompileContextJson(CompileContextRequest request) =>
+        Invoke(YoonDbNative.ydb_compile_context_json, JsonSerializer.Serialize(request, YoonDbJsonContext.Default.CompileContextRequest));
+
+    [RequiresUnreferencedCode(AotMsg)]
+    [RequiresDynamicCode(AotMsg)]
+    public string CommitJson(object request) => Invoke(YoonDbNative.ydb_commit_json, JsonSerializer.Serialize(request));
+
+    [RequiresUnreferencedCode(AotMsg)]
+    [RequiresDynamicCode(AotMsg)]
+    public string BranchJson(object request) => Invoke(YoonDbNative.ydb_branch_json, JsonSerializer.Serialize(request));
+
+    [RequiresUnreferencedCode(AotMsg)]
+    [RequiresDynamicCode(AotMsg)]
+    public string QueryHybridJson(object request) => Invoke(YoonDbNative.ydb_query_json, JsonSerializer.Serialize(request));
+
+    [RequiresUnreferencedCode(AotMsg)]
+    [RequiresDynamicCode(AotMsg)]
+    public string DiffCapsuleJson(object request) => Invoke(YoonDbNative.ydb_diff_capsule_json, JsonSerializer.Serialize(request));
+
+    [RequiresUnreferencedCode(AotMsg)]
+    [RequiresDynamicCode(AotMsg)]
+    public string CompileContextJson(object request) => Invoke(YoonDbNative.ydb_compile_context_json, JsonSerializer.Serialize(request));
 
     private delegate IntPtr NativeCall(IntPtr handle, [MarshalAs(UnmanagedType.LPUTF8Str)] string reqJson, out IntPtr errOut);
 

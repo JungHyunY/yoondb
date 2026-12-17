@@ -1,0 +1,15 @@
+{
+  "name": "@yoondb/cli-linux-x64-gnu",
+  "version": "0.3.0",
+  "description": "YoonDB native CLI binary for Linux x64 (glibc)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JungHyunY/yoondb.git",
+    "directory": "packages/npm/yoondb-linux-x64-gnu"
+  },
+  "os": ["linux"],
+  "cpu": ["x64"],
+  "libc": ["glibc"],
+  "files": ["bin/"]
+}

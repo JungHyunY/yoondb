@@ -1,6 +1,14 @@
 target/
 **/bin/
 **/obj/
+**/__pycache__/
+*.pyc
 *.ydb
 benchmarks/
+dist/
+Formula/
+bindings/csharp/YoonDb/runtimes/
+bindings/python/src/yoondb/bin/
+packages/npm/*/bin/
+packages/npm/*.tgz
 .vs/

@@ -4,6 +4,18 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (SemVer without v prefix)"
+        required: true
+        default: "0.0.0-dryrun"
+        type: string
+      dry_run:
+        description: "Dry run only (build & verify packages without publishing)"
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -12,8 +24,48 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  resolve-version:
+    name: Resolve Version & Mode
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_dry_run: ${{ steps.meta.outputs.is_dry_run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute SemVer and dry-run flag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            RAW_TAG="${{ github.ref_name }}"
+            echo "version=${RAW_TAG#v}" >> "$GITHUB_OUTPUT"
+            echo "is_dry_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+            echo "is_dry_run=${{ inputs.dry_run }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Guard Cargo.toml version on non-dry-run release
+        if: steps.meta.outputs.is_dry_run == 'false'
+        shell: python3
+        run: |
+          import tomllib
+          cli_toml = tomllib.load(open("crates/yoondb-cli/Cargo.toml", "rb"))
+          pkg_ver = cli_toml["package"]["version"]
+          if isinstance(pkg_ver, dict) and pkg_ver.get("workspace"):
+              root_toml = tomllib.load(open("Cargo.toml", "rb"))
+              cargo_ver = root_toml["workspace"]["package"]["version"]
+          else:
+              cargo_ver = pkg_ver
+          rel_ver = "${{ steps.meta.outputs.version }}"
+          assert cargo_ver == rel_ver, f"Version mismatch: Cargo={cargo_ver} != Release={rel_ver}"
+          print(f"Verified Cargo version == Release version == {cargo_ver}")
+
   build:
     name: Build (${{ matrix.asset_name }})
+    needs: resolve-version
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -21,35 +73,43 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            cargo_target_dir: x86_64-pc-windows-msvc
             asset_name: windows-x86_64
             cli_bin: yoondb.exe
             ffi_lib: yoondb_ffi.dll
             archive: zip
             cross: false
+            zigbuild: false
 
           - os: macos-latest
             target: aarch64-apple-darwin
+            cargo_target_dir: aarch64-apple-darwin
             asset_name: macos-aarch64
             cli_bin: yoondb
             ffi_lib: libyoondb_ffi.dylib
             archive: tar.gz
             cross: false
+            zigbuild: false
 
           - os: macos-latest
             target: x86_64-apple-darwin
+            cargo_target_dir: x86_64-apple-darwin
             asset_name: macos-x86_64
             cli_bin: yoondb
             ffi_lib: libyoondb_ffi.dylib
             archive: tar.gz
             cross: true
+            zigbuild: false
 
           - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-gnu.2.28
+            cargo_target_dir: x86_64-unknown-linux-gnu
             asset_name: linux-x86_64-gnu
             cli_bin: yoondb
             ffi_lib: libyoondb_ffi.so
             archive: tar.gz
             cross: false
+            zigbuild: true
 
     steps:
       - name: Checkout
@@ -58,7 +118,17 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.cargo_target_dir }}
+
+      - name: Setup Zig (Linux glibc 2.28)
+        if: matrix.zigbuild
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: Install cargo-zigbuild
+        if: matrix.zigbuild
+        uses: taiki-e/install-action@cargo-zigbuild
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -69,57 +139,101 @@ jobs:
         if: ${{ !matrix.cross }}
         run: cargo test --workspace --locked
 
-      - name: Build release binaries (CLI + FFI)
+      - name: Build release binaries (standard)
+        if: ${{ !matrix.zigbuild }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p yoondb-cli -p yoondb-ffi
 
-      - name: Package archive (Windows)
+      - name: Build release binaries (zigbuild glibc 2.28)
+        if: matrix.zigbuild
+        run: cargo zigbuild --release --locked --target ${{ matrix.target }} -p yoondb-cli -p yoondb-ffi
+
+      - name: Stage raw binaries & package archive (Windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
-          $dir = "dist/yoondb-$tag-${{ matrix.asset_name }}"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.cli_bin }}" "$dir/"
-          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.ffi_lib }}" "$dir/"
+          $ver = "${{ needs.resolve-version.outputs.version }}"
+          $rel = "target/${{ matrix.cargo_target_dir }}/release"
+          $dir = "dist/yoondb-v$ver-${{ matrix.asset_name }}"
+          New-Item -ItemType Directory -Force -Path $dir, "raw-bin", "release-assets" | Out-Null
+          Copy-Item "$rel/${{ matrix.cli_bin }}" "$dir/"
+          Copy-Item "$rel/${{ matrix.ffi_lib }}" "$dir/"
+          Copy-Item "$rel/${{ matrix.cli_bin }}" "raw-bin/"
+          Copy-Item "$rel/${{ matrix.ffi_lib }}" "raw-bin/"
           if (Test-Path "README.md") { Copy-Item "README.md" "$dir/" }
-          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
-          Compress-Archive -Path "$dir/*" -DestinationPath "release-assets/yoondb-$tag-${{ matrix.asset_name }}.zip" -Force
+          Compress-Archive -Path "$dir/*" -DestinationPath "release-assets/yoondb-v$ver-${{ matrix.asset_name }}.zip" -Force
 
-      - name: Package archive (macOS / Linux)
+      - name: Stage raw binaries & package archive (macOS / Linux)
         if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
-          TAG="${{ github.ref_name }}"
-          DIR="dist/yoondb-${TAG}-${{ matrix.asset_name }}"
-          mkdir -p "$DIR" release-assets
-          cp "target/${{ matrix.target }}/release/${{ matrix.cli_bin }}" "$DIR/"
-          cp "target/${{ matrix.target }}/release/${{ matrix.ffi_lib }}" "$DIR/"
+          VER="${{ needs.resolve-version.outputs.version }}"
+          REL="target/${{ matrix.cargo_target_dir }}/release"
+          DIR="dist/yoondb-v${VER}-${{ matrix.asset_name }}"
+          mkdir -p "$DIR" raw-bin release-assets
+          cp "$REL/${{ matrix.cli_bin }}" "$DIR/"
+          cp "$REL/${{ matrix.ffi_lib }}" "$DIR/"
+          cp "$REL/${{ matrix.cli_bin }}" raw-bin/
+          cp "$REL/${{ matrix.ffi_lib }}" raw-bin/
           [ -f README.md ] && cp README.md "$DIR/" || true
-          tar -czf "release-assets/yoondb-${TAG}-${{ matrix.asset_name }}.tar.gz" -C "$DIR" .
+          tar -czf "release-assets/yoondb-v${VER}-${{ matrix.asset_name }}.tar.gz" -C "$DIR" .
 
-      - name: Upload release artifact
+      - name: Upload release archive
         uses: actions/upload-artifact@v4
         with:
           name: yoondb-${{ matrix.asset_name }}
           path: release-assets/*
           if-no-files-found: error
 
-  release:
-    name: Publish GitHub Release
-    needs: build
+      - name: Upload raw binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-bin-${{ matrix.asset_name }}
+          path: raw-bin/*
+          if-no-files-found: error
+
+  checksums:
+    name: Generate SHA256SUMS
+    needs: [resolve-version, build]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - name: Download all artifacts
+      - name: Download all release archives
         uses: actions/download-artifact@v4
         with:
+          pattern: yoondb-*
           path: artifacts
           merge-multiple: true
 
       - name: Generate SHA256SUMS.txt
         working-directory: artifacts
         run: sha256sum * > SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-checksums
+          path: artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [resolve-version, checksums]
+    if: needs.resolve-version.outputs.is_dry_run == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: yoondb-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Download SHA256SUMS.txt
+        uses: actions/download-artifact@v4
+        with:
+          name: release-checksums
+          path: artifacts
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -129,3 +243,230 @@ jobs:
             artifacts/*.zip
             artifacts/*.tar.gz
             artifacts/SHA256SUMS.txt
+
+  publish-nuget:
+    name: Pack & Publish NuGet
+    needs: [resolve-version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+
+      - name: Download raw binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: raw-bin-*
+          path: raw-artifacts
+
+      - name: Place Multi-RID native libraries
+        shell: bash
+        run: |
+          mkdir -p bindings/csharp/YoonDb/runtimes/win-x64/native
+          mkdir -p bindings/csharp/YoonDb/runtimes/osx-arm64/native
+          mkdir -p bindings/csharp/YoonDb/runtimes/osx-x64/native
+          mkdir -p bindings/csharp/YoonDb/runtimes/linux-x64/native
+          cp raw-artifacts/raw-bin-windows-x86_64/yoondb_ffi.dll bindings/csharp/YoonDb/runtimes/win-x64/native/
+          cp raw-artifacts/raw-bin-macos-aarch64/libyoondb_ffi.dylib bindings/csharp/YoonDb/runtimes/osx-arm64/native/
+          cp raw-artifacts/raw-bin-macos-x86_64/libyoondb_ffi.dylib bindings/csharp/YoonDb/runtimes/osx-x64/native/
+          cp raw-artifacts/raw-bin-linux-x86_64-gnu/libyoondb_ffi.so bindings/csharp/YoonDb/runtimes/linux-x64/native/
+
+      - name: Pack NuGet (.nupkg)
+        run: dotnet pack bindings/csharp/YoonDb/YoonDb.csproj -c Release -p:PackageVersion=${{ needs.resolve-version.outputs.version }} -o dist/nuget
+
+      - name: Verify Multi-RID .nupkg contents
+        shell: python3
+        run: |
+          import glob, zipfile
+          pkgs = [p for p in glob.glob("dist/nuget/*.nupkg") if not p.endswith(".snupkg")]
+          assert len(pkgs) == 1, pkgs
+          with zipfile.ZipFile(pkgs[0]) as zf:
+              names = set(zf.namelist())
+          required = [
+              "lib/net8.0/YoonDb.dll",
+              "lib/net9.0/YoonDb.dll",
+              "lib/net10.0/YoonDb.dll",
+              "runtimes/win-x64/native/yoondb_ffi.dll",
+              "runtimes/osx-arm64/native/libyoondb_ffi.dylib",
+              "runtimes/osx-x64/native/libyoondb_ffi.dylib",
+              "runtimes/linux-x64/native/libyoondb_ffi.so",
+          ]
+          missing = [r for r in required if r not in names]
+          assert not missing, f"Missing from nupkg: {missing}"
+          print("Verified nupkg:", pkgs[0])
+
+      - name: Smoke test local NuGet package
+        shell: bash
+        run: |
+          VER="${{ needs.resolve-version.outputs.version }}"
+          TMP=$(mktemp -d)
+          dotnet new console -n NuGetSmoke -o "$TMP" -f net10.0
+          dotnet add "$TMP/NuGetSmoke.csproj" package YoonDb --version "$VER" --source "$(pwd)/dist/nuget"
+          cat > "$TMP/Program.cs" <<'EOF'
+          using YoonDb;
+          var dbPath = Path.Combine(Path.GetTempPath(), $"nuget_smoke_{Guid.NewGuid():N}.ydb");
+          using var db = YoonDbClient.Open(dbPath);
+          Console.WriteLine(db.CommitJson(new { branch = "main", message = "smoke", upsert_nodes = new[] { new { id = "n1", node_type = "fact", project = "Smoke", title = "NuGet", content = "Multi-RID OK" } } }));
+          Console.WriteLine(db.CompileContextJson(new CompileContextRequest(Project: "Smoke", Query: "NuGet")));
+          EOF
+          dotnet run --project "$TMP/NuGetSmoke.csproj" -c Release
+
+      - name: NuGet OIDC Login
+        id: nuget-login
+        if: needs.resolve-version.outputs.is_dry_run == 'false' && vars.NUGET_USER != ''
+        uses: NuGet/login@v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+
+      - name: Publish to NuGet.org
+        if: needs.resolve-version.outputs.is_dry_run == 'false' && vars.NUGET_USER != ''
+        run: dotnet nuget push "dist/nuget/*.nupkg" --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+  update-homebrew:
+    name: Render & Update Homebrew Formula
+    needs: [resolve-version, checksums]
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download SHA256SUMS.txt
+        uses: actions/download-artifact@v4
+        with:
+          name: release-checksums
+          path: artifacts
+
+      - name: Render & syntax-check Formula/yoondb.rb
+        run: |
+          mkdir -p Formula
+          python3 scripts/render_homebrew_formula.py \
+            --version "${{ needs.resolve-version.outputs.version }}" \
+            --repo "${{ github.repository }}" \
+            --checksums artifacts/SHA256SUMS.txt \
+            --out Formula/yoondb.rb
+          ruby -c Formula/yoondb.rb
+
+      - name: Push Formula to Homebrew Tap
+        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.HOMEBREW_TAP_TOKEN != '' && vars.HOMEBREW_TAP_REPO != ''
+        shell: bash
+        run: |
+          git clone "https://x-access-token:${{ secrets.HOMEBREW_TAP_TOKEN }}@github.com/${{ vars.HOMEBREW_TAP_REPO }}.git" tap-repo
+          mkdir -p tap-repo/Formula
+          cp Formula/yoondb.rb tap-repo/Formula/yoondb.rb
+          cd tap-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/yoondb.rb
+          git diff --cached --quiet || (git commit -m "chore(yoondb): update formula to v${{ needs.resolve-version.outputs.version }}" && git push)
+
+  publish-npm:
+    name: Pack & Publish npm
+    needs: [resolve-version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Download raw binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: raw-bin-*
+          path: raw-artifacts
+
+      - name: Stage & pack npm tarballs
+        run: node scripts/stage_npm.mjs --version "${{ needs.resolve-version.outputs.version }}" --artifacts-dir raw-artifacts --out-dir dist/npm
+
+      - name: Smoke test local npm packages
+        shell: bash
+        run: |
+          TMP=$(mktemp -d)
+          cd "$TMP"
+          npm init -y >/dev/null
+          npm install "$GITHUB_WORKSPACE/dist/npm"/yoondb-cli-linux-x64-gnu-*.tgz "$GITHUB_WORKSPACE/dist/npm"/yoondb-*.tgz
+          npx --no-install yoondb --help
+          node -e '
+            import("yoondb").then(async ({ commit, compile }) => {
+              const db = process.cwd() + "/smoke.ydb";
+              console.log(commit(db, { branch: "main", message: "npm smoke", upsert_nodes: [{ id: "n1", node_type: "fact", project: "Npm", title: "CLI", content: "OK" }] }));
+              console.log(compile(db, { project: "Npm", query: "CLI" }).markdown);
+            });
+          '
+
+      - name: Publish npm packages
+        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.NPM_TOKEN != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: bash
+        run: |
+          for pkg in dist/npm/yoondb-cli-*.tgz; do
+            npm publish "$pkg" --access public --provenance
+          done
+          ROOT_TGZ=$(ls dist/npm/yoondb-[0-9]*.tgz | head -n 1)
+          npm publish "$ROOT_TGZ" --access public --provenance
+
+  publish-pypi:
+    name: Build & Publish PyPI Wheels
+    needs: [resolve-version, build]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download raw binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: raw-bin-*
+          path: raw-artifacts
+
+      - name: Build 4-OS wheels
+        run: python3 scripts/build_python_wheels.py --version "${{ needs.resolve-version.outputs.version }}" --artifacts-dir raw-artifacts --out-dir dist/pypi
+
+      - name: Check wheel metadata with twine
+        run: |
+          python3 -m pip install --upgrade twine
+          twine check dist/pypi/*.whl
+
+      - name: Smoke test manylinux_2_28 wheel
+        shell: bash
+        run: |
+          python3 -m venv /tmp/ydb-venv
+          /tmp/ydb-venv/bin/pip install dist/pypi/*manylinux_2_28_x86_64.whl
+          /tmp/ydb-venv/bin/yoondb --help
+          /tmp/ydb-venv/bin/python -m unittest bindings/python/tests/test_yoondb_py.py
+
+      - name: Publish to PyPI (OIDC)
+        if: needs.resolve-version.outputs.is_dry_run == 'false'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/pypi

@@ -26,6 +26,14 @@ fn main() {
     let branch = arg_value(&args, "--branch").unwrap_or_else(|| "main".to_string());
 
     match args[1].as_str() {
+        "--version" | "-V" => {
+            println!("yoondb {}", env!("CARGO_PKG_VERSION"));
+        }
+        "--help" | "-h" => {
+            println!(
+                "Usage:\n  yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n  yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n  yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]\n  yoondb commit --db <file.ydb> --json <json|->\n  yoondb query --db <file.ydb> --json <json|->\n  yoondb compile --db <file.ydb> --json <json|->"
+            );
+        }
         "mcp" => {
             let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
                 (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),

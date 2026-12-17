@@ -1,9 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>YoonDb</AssemblyName>
     <RootNamespace>YoonDb</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+
+    <PackageId>YoonDb</PackageId>
+    <Description>Single-file embedded Rust knowledge graph DBMS &amp; deterministic context compiler for AI agents and local LLMs</Description>
+    <Authors>JungHyunY</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl>https://github.com/JungHyunY/yoondb</RepositoryUrl>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include="runtimes\**" Pack="true" PackagePath="runtimes" Condition="Exists('runtimes')" />
+    <Content Include="..\..\..\target\release\yoondb_ffi.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             Pack="false"
+             Link="yoondb_ffi.dll"
+             Condition="Exists('..\..\..\target\release\yoondb_ffi.dll') And !Exists('runtimes\win-x64\native\yoondb_ffi.dll')" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,14 @@
+{
+  "name": "@yoondb/cli-darwin-x64",
+  "version": "0.3.0",
+  "description": "YoonDB native CLI binary for macOS x64",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JungHyunY/yoondb.git",
+    "directory": "packages/npm/yoondb-darwin-x64"
+  },
+  "os": ["darwin"],
+  "cpu": ["x64"],
+  "files": ["bin/"]
+}

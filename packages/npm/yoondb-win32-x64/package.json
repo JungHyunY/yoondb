@@ -1,0 +1,20 @@
+{
+  "name": "@yoondb/cli-win32-x64",
+  "version": "0.3.0",
+  "description": "YoonDB native CLI binary for Windows x64",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JungHyunY/yoondb.git",
+    "directory": "packages/npm/yoondb-win32-x64"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/"
+  ]
+}

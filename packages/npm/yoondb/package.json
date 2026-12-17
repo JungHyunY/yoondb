@@ -1,0 +1,27 @@
+{
+  "name": "yoondb",
+  "version": "0.3.0",
+  "description": "Single-file embedded Rust knowledge graph DBMS & deterministic context compiler",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JungHyunY/yoondb.git",
+    "directory": "packages/npm/yoondb"
+  },
+  "type": "module",
+  "bin": {
+    "yoondb": "./bin/yoondb.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs"
+    }
+  },
+  "optionalDependencies": {
+    "@yoondb/cli-win32-x64": "0.3.0",
+    "@yoondb/cli-darwin-arm64": "0.3.0",
+    "@yoondb/cli-darwin-x64": "0.3.0",
+    "@yoondb/cli-linux-x64-gnu": "0.3.0"
+  }
+}
