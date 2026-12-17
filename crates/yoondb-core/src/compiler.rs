@@ -8,18 +8,85 @@ use crate::search::{execute_query, QueryFilter, QueryIr};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum CompileFormat {
+    #[default]
+    Markdown,
+    Dense,
+    Xml,
+}
+
+pub const DEFAULT_COMPACT_FORMAT: CompileFormat = CompileFormat::Dense;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CompileProfile {
     #[default]
     Agent,
     SmallLlm,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ProfileDefaults {
+    pub max_tokens: usize,
+    pub format: CompileFormat,
+    pub include_1hop: bool,
+    pub stable_prefix_sort: bool,
+    pub max_per_tag: Option<usize>,
+    pub max_node_tokens: Option<usize>,
+    pub prefer_compact_text: bool,
+    pub ratios: [usize; 4], // [constraint%, antipattern%, exemplar%, core%]
+    pub max_rules: usize,
+    pub max_antipatterns: usize,
+    pub max_exemplars: usize,
+    pub max_context: usize,
 }
 
 impl CompileProfile {
-    pub fn defaults(self) -> (usize, usize, usize, [usize; 4]) {
-        // (max_tokens, max_exemplars, core_limit, [constraint%, antipattern%, exemplar%, core%])
+    pub fn spec(self) -> ProfileDefaults {
         match self {
-            CompileProfile::Agent => (2000, 1, 6, [30, 25, 10, 35]),
-            CompileProfile::SmallLlm => (1000, 3, 4, [25, 20, 40, 15]),
+            CompileProfile::Agent => ProfileDefaults {
+                max_tokens: 2000,
+                format: CompileFormat::Markdown,
+                include_1hop: true,
+                stable_prefix_sort: false,
+                max_per_tag: None,
+                max_node_tokens: None,
+                prefer_compact_text: false,
+                ratios: [30, 25, 10, 35],
+                max_rules: usize::MAX,
+                max_antipatterns: 3,
+                max_exemplars: 1,
+                max_context: 6,
+            },
+            CompileProfile::SmallLlm => ProfileDefaults {
+                max_tokens: 1000,
+                format: CompileFormat::Markdown,
+                include_1hop: true,
+                stable_prefix_sort: false,
+                max_per_tag: None,
+                max_node_tokens: None,
+                prefer_compact_text: false,
+                ratios: [25, 20, 40, 15],
+                max_rules: usize::MAX,
+                max_antipatterns: 3,
+                max_exemplars: 3,
+                max_context: 4,
+            },
+            CompileProfile::Compact => ProfileDefaults {
+                max_tokens: 300,
+                format: DEFAULT_COMPACT_FORMAT,
+                include_1hop: false,
+                stable_prefix_sort: true,
+                max_per_tag: Some(1),
+                max_node_tokens: Some(40),
+                prefer_compact_text: true,
+                ratios: [40, 20, 30, 10],
+                max_rules: 4,
+                max_antipatterns: 2,
+                max_exemplars: 2,
+                max_context: 1,
+            },
         }
     }
 }
@@ -28,6 +95,8 @@ impl CompileProfile {
 pub struct CompileRequest {
     #[serde(default)]
     pub profile: CompileProfile,
+    #[serde(default)]
+    pub format: Option<CompileFormat>,
     #[serde(default = "default_branch")]
     pub branch: String,
     #[serde(default)]
@@ -42,26 +111,36 @@ pub struct CompileRequest {
     pub model_id: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub max_rules: Option<usize>,
     #[serde(default, alias = "core_limit")]
     pub limit: Option<usize>,
-    #[serde(default = "default_max_antipatterns")]
-    pub max_antipatterns: usize,
+    #[serde(default)]
+    pub max_context: Option<usize>,
+    #[serde(default)]
+    pub max_antipatterns: Option<usize>,
     #[serde(default)]
     pub max_exemplars: Option<usize>,
+    #[serde(default)]
+    pub max_per_tag: Option<usize>,
+    #[serde(default)]
+    pub include_1hop: Option<bool>,
     #[serde(default = "default_max_hops")]
     pub max_hops: usize,
     #[serde(default)]
     pub max_tokens: Option<usize>,
+    #[serde(default)]
+    pub stable_prefix_sort: Option<bool>,
+    #[serde(default)]
+    pub max_node_tokens: Option<usize>,
+    #[serde(default)]
+    pub prefer_compact_text: Option<bool>,
     #[serde(default)]
     pub rrf_k: Option<f32>,
 }
 
 fn default_branch() -> String {
     "main".to_string()
-}
-
-fn default_max_antipatterns() -> usize {
-    3
 }
 
 fn default_max_hops() -> usize {
@@ -72,6 +151,7 @@ impl Default for CompileRequest {
     fn default() -> Self {
         Self {
             profile: CompileProfile::default(),
+            format: None,
             branch: default_branch(),
             as_of: None,
             project: None,
@@ -79,28 +159,51 @@ impl Default for CompileRequest {
             query_vector: None,
             model_id: None,
             tags: Vec::new(),
+            max_rules: None,
             limit: None,
-            max_antipatterns: default_max_antipatterns(),
+            max_context: None,
+            max_antipatterns: None,
             max_exemplars: None,
+            max_per_tag: None,
+            include_1hop: None,
             max_hops: default_max_hops(),
             max_tokens: None,
+            stable_prefix_sort: None,
+            max_node_tokens: None,
+            prefer_compact_text: None,
             rrf_k: None,
         }
     }
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CompileStats {
+    pub estimated_tokens: usize,
+    pub compact_text_hits: usize,
+    pub truncated_nodes_count: usize,
+    pub deduped_by_tag_count: usize,
+    pub prefix_hash: String,
+    pub compile_ms: f64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompiledContext {
     pub markdown: String,
+    pub format: CompileFormat,
     pub estimated_tokens: usize,
     pub included_ids: Vec<String>,
     pub pruned_superseded_count: usize,
     pub graph_expanded_count: usize,
     pub degraded_offline: bool,
+    pub stats: CompileStats,
 }
 
 /// Zero-dependency conservative token estimator for mixed Korean/English/code text.
 pub fn estimate_tokens(s: &str) -> usize {
+    estimate_raw_tokens(s) + 12
+}
+
+fn estimate_raw_tokens(s: &str) -> usize {
     let mut ascii_chars = 0usize;
     let mut non_ascii_chars = 0usize;
     for ch in s.chars() {
@@ -110,7 +213,25 @@ pub fn estimate_tokens(s: &str) -> usize {
             non_ascii_chars += 1;
         }
     }
-    (ascii_chars + non_ascii_chars * 3).div_ceil(4) + 12
+    (ascii_chars + non_ascii_chars * 3).div_ceil(4)
+}
+
+pub fn fnv1a_64_hex(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+#[derive(Debug, Clone)]
+struct RenderedItem {
+    id: String,
+    priority: i64,
+    text: String,
+    ex_input: Option<String>,
+    ex_output: Option<String>,
 }
 
 pub fn compile_context_from_state(
@@ -121,6 +242,20 @@ pub fn compile_context_from_state(
     vectors: &HashMap<(u64, String), Vec<half::f16>>,
     req: &CompileRequest,
 ) -> Result<CompiledContext> {
+    let t0 = std::time::Instant::now();
+    let prof = req.profile.spec();
+    let format = req.format.unwrap_or(prof.format);
+    let max_tokens = req.max_tokens.unwrap_or(prof.max_tokens);
+    let max_rules = req.max_rules.unwrap_or(prof.max_rules);
+    let max_antipatterns = req.max_antipatterns.unwrap_or(prof.max_antipatterns);
+    let max_exemplars = req.max_exemplars.unwrap_or(prof.max_exemplars);
+    let core_limit = req.max_context.or(req.limit).unwrap_or(prof.max_context);
+    let max_per_tag = req.max_per_tag.or(prof.max_per_tag);
+    let include_1hop = req.include_1hop.unwrap_or(prof.include_1hop);
+    let stable_prefix_sort = req.stable_prefix_sort.unwrap_or(prof.stable_prefix_sort);
+    let max_node_tokens = req.max_node_tokens.or(prof.max_node_tokens);
+    let prefer_compact_text = req.prefer_compact_text.unwrap_or(prof.prefer_compact_text);
+
     // Stage 1: Snapshot (Active only) & Supersession Pruning
     let mut active_nodes: HashMap<String, (u64, Node)> = HashMap::new();
     for (id, &lsn) in state_nodes {
@@ -154,6 +289,7 @@ pub fn compile_context_from_state(
 
     // Stage 2: 3-Channel Candidate Collection
     let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut stats = CompileStats::default();
 
     // 2a. Guardrail: Constraints (all matching project or "*")
     let mut constraints: Vec<Node> = active_nodes
@@ -167,33 +303,63 @@ pub fn compile_context_from_state(
         .filter(|n| req.tags.is_empty() || req.tags.iter().all(|t| n.tags.contains(t)))
         .cloned()
         .collect();
-    constraints.sort_by(|a, b| a.updated_at_ms.cmp(&b.updated_at_ms).then(a.id.cmp(&b.id)));
+    constraints.sort_by(|a, b| {
+        node_priority(b)
+            .cmp(&node_priority(a))
+            .then(a.updated_at_ms.cmp(&b.updated_at_ms))
+            .then(a.id.cmp(&b.id))
+    });
+    constraints.truncate(max_rules);
     for n in &constraints {
         seen_ids.insert(n.id.clone());
     }
 
-    // 2b. Guardrail: Antipatterns
-    let antipatterns = if req.max_antipatterns > 0 {
+    // 2b. Guardrail: Antipatterns + Anti-Oversteering max_per_tag
+    let raw_antipatterns = if max_antipatterns > 0 {
+        let fetch_limit = if max_per_tag.is_some() {
+            max_antipatterns.saturating_mul(4).max(12)
+        } else {
+            max_antipatterns
+        };
         query_channel(
             &active_nodes,
             vectors,
             req,
             vec![NodeType::Antipattern],
-            req.max_antipatterns,
+            fetch_limit,
             &seen_ids,
         )
     } else {
         Vec::new()
     };
+
+    let mut antipatterns = Vec::new();
+    if let Some(tag_cap) = max_per_tag {
+        let mut tag_counts: HashMap<String, usize> = HashMap::new();
+        for node in raw_antipatterns {
+            let primary_tag = node
+                .tags
+                .first()
+                .map(|s| s.as_str())
+                .unwrap_or("__untagged__");
+            let count = tag_counts.entry(primary_tag.to_string()).or_insert(0);
+            if *count >= tag_cap {
+                stats.deduped_by_tag_count += 1;
+                continue;
+            }
+            *count += 1;
+            antipatterns.push(node);
+            if antipatterns.len() >= max_antipatterns {
+                break;
+            }
+        }
+    } else {
+        antipatterns = raw_antipatterns;
+        antipatterns.truncate(max_antipatterns);
+    }
     for n in &antipatterns {
         seen_ids.insert(n.id.clone());
     }
-
-    let (prof_max_tokens, prof_max_exemplars, prof_core_limit, [pct_c, pct_a, pct_e, _pct_core]) =
-        req.profile.defaults();
-    let max_tokens = req.max_tokens.unwrap_or(prof_max_tokens);
-    let max_exemplars = req.max_exemplars.unwrap_or(prof_max_exemplars);
-    let core_limit = req.limit.unwrap_or(prof_core_limit);
 
     // 2c. Few-Shot: Exemplars
     let exemplars = if max_exemplars > 0 {
@@ -237,7 +403,7 @@ pub fn compile_context_from_state(
 
     // Stage 3: 1-Hop Graph Auto-Expansion (DependsOn, DerivedFrom)
     let mut graph_expanded_count = 0usize;
-    if req.max_hops > 0 && !core_context.is_empty() {
+    if include_1hop && req.max_hops > 0 && !core_context.is_empty() {
         let mut outgoing: HashMap<&str, Vec<&str>> = HashMap::new();
         for edge in &active_edges {
             if matches!(edge.edge_type, EdgeType::DependsOn | EdgeType::DerivedFrom) {
@@ -279,56 +445,139 @@ pub fn compile_context_from_state(
         core_context.extend(expanded_nodes);
     }
 
-    // Stage 4 & 5: Budget-based Priority Packing
-    let mut remaining_total = max_tokens;
-    let constraint_cap = max_tokens * pct_c / 100;
-    let antipattern_cap = max_tokens * pct_a / 100;
-    let exemplar_cap = max_tokens * pct_e / 100;
+    // Stage 4 & 5: Text Extraction + Budget Packing with Spillover (C:/X: unused -> R: -> E:)
+    let [pct_r, pct_x, pct_e, pct_c] = prof.ratios;
+    let cap_r = max_tokens * pct_r / 100;
+    let cap_x = max_tokens * pct_x / 100;
+    let cap_e = max_tokens * pct_e / 100;
+    let cap_c = max_tokens * pct_c / 100;
 
     let mut included_ids: Vec<String> = Vec::new();
 
-    let (constraint_lines, used_c) = pack_bucket(
-        &constraints,
-        constraint_cap.min(remaining_total),
-        &mut included_ids,
-    );
-    remaining_total = remaining_total.saturating_sub(used_c);
+    let (mut r_items, mut x_items, mut e_items, mut c_items) = if req.profile == CompileProfile::Compact {
+        // Pack X: and C: first up to their soft caps; unused spills over into R: -> E:
+        let (x_items, used_x) = pack_bucket(
+            &antipatterns,
+            cap_x,
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        let (c_items, used_c) = pack_bucket(
+            &core_context,
+            cap_c,
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        let spillover = cap_x.saturating_sub(used_x) + cap_c.saturating_sub(used_c);
+        let budget_r = (cap_r + spillover).min(max_tokens.saturating_sub(used_x + used_c));
+        let (r_items, used_r) = pack_bucket(
+            &constraints,
+            budget_r,
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        let remaining_for_e = max_tokens.saturating_sub(used_x + used_c + used_r);
+        let budget_e = (cap_e + cap_r.saturating_sub(used_r) + spillover).min(remaining_for_e);
+        let (e_items, _) = pack_bucket(
+            &exemplars,
+            budget_e,
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        (r_items, x_items, e_items, c_items)
+    } else {
+        // Agent / SmallLlm: R -> X -> E pack up to soft caps, and remaining budget rolls into Core Context
+        let mut remaining_total = max_tokens;
+        let (r_items, used_r) = pack_bucket(
+            &constraints,
+            cap_r.min(remaining_total),
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        remaining_total = remaining_total.saturating_sub(used_r);
+        let (x_items, used_x) = pack_bucket(
+            &antipatterns,
+            cap_x.min(remaining_total),
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        remaining_total = remaining_total.saturating_sub(used_x);
+        let (e_items, used_e) = pack_bucket(
+            &exemplars,
+            cap_e.min(remaining_total),
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        remaining_total = remaining_total.saturating_sub(used_e);
+        let (c_items, _) = pack_bucket(
+            &core_context,
+            remaining_total,
+            format,
+            prefer_compact_text,
+            max_node_tokens,
+            &mut stats,
+        );
+        (r_items, x_items, e_items, c_items)
+    };
 
-    let (antipattern_lines, used_a) = pack_bucket(
-        &antipatterns,
-        antipattern_cap.min(remaining_total),
-        &mut included_ids,
-    );
-    remaining_total = remaining_total.saturating_sub(used_a);
+    // Deterministic prefix sort when enabled
+    if stable_prefix_sort {
+        let sort_bucket = |items: &mut Vec<RenderedItem>| {
+            items.sort_by(|a, b| b.priority.cmp(&a.priority).then(a.id.cmp(&b.id)));
+        };
+        sort_bucket(&mut r_items);
+        sort_bucket(&mut x_items);
+        sort_bucket(&mut e_items);
+        sort_bucket(&mut c_items);
+    }
 
-    let (exemplar_lines, used_e) = pack_bucket(
-        &exemplars,
-        exemplar_cap.min(remaining_total),
-        &mut included_ids,
-    );
-    remaining_total = remaining_total.saturating_sub(used_e);
+    for item in r_items
+        .iter()
+        .chain(x_items.iter())
+        .chain(e_items.iter())
+        .chain(c_items.iter())
+    {
+        included_ids.push(item.id.clone());
+    }
 
-    let (context_lines, _) = pack_bucket(&core_context, remaining_total, &mut included_ids);
-
-    // Stage 6: Fixed-Schema Markdown Rendering
-    let markdown = format!(
-        "## [MUST OBEY]\n{}\n\n## [AVOID]\n{}\n\n## [REFERENCE EXAMPLES]\n{}\n\n## [CONTEXT]\n{}",
-        render_lines(&constraint_lines),
-        render_lines(&antipattern_lines),
-        render_lines(&exemplar_lines),
-        render_lines(&context_lines),
-    );
-
-    let estimated_tokens = estimate_tokens(&markdown);
+    // Stage 6: Render according to CompileFormat
+    let rendered = render_output(format, &r_items, &x_items, &e_items, &c_items);
+    let estimated_tokens = estimate_tokens(&rendered);
+    stats.estimated_tokens = estimated_tokens;
+    stats.prefix_hash = fnv1a_64_hex(rendered.as_bytes());
+    stats.compile_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
 
     Ok(CompiledContext {
-        markdown,
+        markdown: rendered,
+        format,
         estimated_tokens,
         included_ids,
         pruned_superseded_count,
         graph_expanded_count,
         degraded_offline: false,
+        stats,
     })
+}
+
+fn node_priority(node: &Node) -> i64 {
+    node.metadata
+        .get("priority")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
 }
 
 fn query_channel(
@@ -371,17 +620,168 @@ fn query_channel(
         .collect()
 }
 
-fn format_node_line(node: &Node, content_override: Option<&str>) -> String {
-    let body = content_override.unwrap_or(node.content.as_str());
-    format!("- **[{}] {}**: {}", node.id, node.title, body)
+fn extract_exemplar_pair(node: &Node) -> Option<(String, String)> {
+    if let (Some(inp), Some(out)) = (
+        node.metadata.get("input").and_then(|v| v.as_str()),
+        node.metadata.get("output").and_then(|v| v.as_str()),
+    ) {
+        return Some((inp.trim().to_string(), out.trim().to_string()));
+    }
+
+    for sep in [" => ", " -> "] {
+        if let Some((left, right)) = node.content.split_once(sep) {
+            let clean_in = left
+                .trim()
+                .trim_start_matches("Input:")
+                .trim_start_matches("IN:")
+                .trim()
+                .to_string();
+            let clean_out = right
+                .trim()
+                .trim_start_matches("Output:")
+                .trim_start_matches("OUT:")
+                .trim()
+                .to_string();
+            if !clean_in.is_empty() && !clean_out.is_empty() {
+                return Some((clean_in, clean_out));
+            }
+        }
+    }
+    None
+}
+
+fn first_sentence(text: &str) -> String {
+    let trimmed = text.trim();
+    let newline_idx = trimmed.find('\n');
+    let sentence_idx = trimmed
+        .match_indices(". ")
+        .map(|(idx, _)| idx)
+        .find(|&idx| {
+            let prev_is_dot = idx > 0 && trimmed.as_bytes().get(idx - 1) == Some(&b'.');
+            !prev_is_dot
+        });
+
+    match (newline_idx, sentence_idx) {
+        (Some(nl), Some(dot)) if dot < nl => trimmed[..=dot].trim().to_string(),
+        (Some(nl), _) => trimmed[..nl].trim().to_string(),
+        (None, Some(dot)) => trimmed[..=dot].trim().to_string(),
+        (None, None) => trimmed.to_string(),
+    }
+}
+
+fn truncate_to_raw_tokens(text: &str, max_tok: usize, suffix: &str) -> (String, bool) {
+    if estimate_raw_tokens(text) <= max_tok {
+        return (text.to_string(), false);
+    }
+    let char_count = text.chars().count();
+    let mut lo = 0usize;
+    let mut hi = char_count;
+    let mut best = suffix.to_string();
+
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        let split_byte = text
+            .char_indices()
+            .nth(mid)
+            .map(|(idx, _)| idx)
+            .unwrap_or(text.len());
+        let candidate = format!("{}{}", &text[..split_byte], suffix);
+        if estimate_raw_tokens(&candidate) <= max_tok {
+            best = candidate;
+            lo = mid + 1;
+        } else {
+            if mid == 0 {
+                break;
+            }
+            hi = mid - 1;
+        }
+    }
+    (best, true)
+}
+
+fn extract_node_item(
+    node: &Node,
+    format: CompileFormat,
+    prefer_compact_text: bool,
+    max_node_tokens: Option<usize>,
+    stats: &mut CompileStats,
+) -> RenderedItem {
+    let priority = node_priority(node);
+
+    if node.node_type == NodeType::Exemplar && prefer_compact_text {
+        if let Some((inp, out)) = extract_exemplar_pair(node) {
+            let text = match format {
+                CompileFormat::Dense => format!("`{inp}` => {out}"),
+                CompileFormat::Xml => out.clone(),
+                CompileFormat::Markdown => format!("- **[{}] {}**: `{inp}` => {out}", node.id, node.title),
+            };
+            return RenderedItem {
+                id: node.id.clone(),
+                priority,
+                text,
+                ex_input: Some(inp),
+                ex_output: Some(out),
+            };
+        }
+    }
+
+    let raw_body = if prefer_compact_text {
+        if let Some(ct) = node
+            .metadata
+            .get("compact_text")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            stats.compact_text_hits += 1;
+            ct.trim().to_string()
+        } else if let Some(tldr) = node
+            .metadata
+            .get("tldr")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            stats.compact_text_hits += 1;
+            tldr.trim().to_string()
+        } else {
+            first_sentence(&node.content)
+        }
+    } else {
+        node.content.clone()
+    };
+
+    let final_body = if let Some(cap) = max_node_tokens {
+        let (cut, was_cut) = truncate_to_raw_tokens(&raw_body, cap, "...");
+        if was_cut {
+            stats.truncated_nodes_count += 1;
+        }
+        cut
+    } else {
+        raw_body
+    };
+
+    let text = match format {
+        CompileFormat::Dense | CompileFormat::Xml => final_body,
+        CompileFormat::Markdown => format!("- **[{}] {}**: {}", node.id, node.title, final_body),
+    };
+
+    RenderedItem {
+        id: node.id.clone(),
+        priority,
+        text,
+        ex_input: None,
+        ex_output: None,
+    }
 }
 
 fn pack_bucket(
     nodes: &[Node],
     budget: usize,
-    included_ids: &mut Vec<String>,
-) -> (Vec<String>, usize) {
-    let mut lines = Vec::new();
+    format: CompileFormat,
+    prefer_compact_text: bool,
+    max_node_tokens: Option<usize>,
+    stats: &mut CompileStats,
+) -> (Vec<RenderedItem>, usize) {
+    let mut items = Vec::new();
     let mut used = 0usize;
 
     for node in nodes {
@@ -390,29 +790,36 @@ fn pack_bucket(
             break;
         }
 
-        let full_line = format_node_line(node, None);
-        let full_cost = estimate_tokens(&full_line);
-        if full_cost <= remaining {
-            lines.push(full_line);
-            included_ids.push(node.id.clone());
-            used += full_cost;
+        let item = extract_node_item(node, format, prefer_compact_text, max_node_tokens, stats);
+        let cost = estimate_raw_tokens(&item.text) + 2;
+        if cost <= remaining {
+            items.push(item);
+            used += cost;
             continue;
         }
 
-        if let Some((truncated_line, trunc_cost)) = truncate_node_to_budget(node, remaining) {
-            lines.push(truncated_line);
-            included_ids.push(node.id.clone());
-            used += trunc_cost;
+        if format == CompileFormat::Markdown {
+            if let Some((trunc_line, trunc_cost)) = truncate_markdown_node(node, remaining) {
+                stats.truncated_nodes_count += 1;
+                items.push(RenderedItem {
+                    id: node.id.clone(),
+                    priority: node_priority(node),
+                    text: trunc_line,
+                    ex_input: None,
+                    ex_output: None,
+                });
+                used += trunc_cost;
+            }
         }
         break;
     }
 
-    (lines, used)
+    (items, used)
 }
 
-fn truncate_node_to_budget(node: &Node, budget: usize) -> Option<(String, usize)> {
+fn truncate_markdown_node(node: &Node, budget: usize) -> Option<(String, usize)> {
     const SUFFIX: &str = "...[truncated]";
-    let min_line = format_node_line(node, Some(SUFFIX));
+    let min_line = format!("- **[{}] {}**: {}", node.id, node.title, SUFFIX);
     if estimate_tokens(&min_line) > budget {
         return None;
     }
@@ -431,10 +838,13 @@ fn truncate_node_to_budget(node: &Node, budget: usize) -> Option<(String, usize)
             .nth(mid)
             .map(|(idx, _)| idx)
             .unwrap_or(node.content.len());
-        let mut prefix = String::with_capacity(split_byte + SUFFIX.len());
-        prefix.push_str(&node.content[..split_byte]);
-        prefix.push_str(SUFFIX);
-        let candidate = format_node_line(node, Some(&prefix));
+        let candidate = format!(
+            "- **[{}] {}**: {}{}",
+            node.id,
+            node.title,
+            &node.content[..split_byte],
+            SUFFIX
+        );
         let cost = estimate_tokens(&candidate);
         if cost <= budget {
             best_line = candidate;
@@ -451,10 +861,99 @@ fn truncate_node_to_budget(node: &Node, budget: usize) -> Option<(String, usize)
     Some((best_line, best_cost))
 }
 
-fn render_lines(lines: &[String]) -> String {
-    if lines.is_empty() {
-        "(none)".to_string()
-    } else {
-        lines.join("\n")
+fn escape_xml_attr(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn render_output(
+    format: CompileFormat,
+    r_items: &[RenderedItem],
+    x_items: &[RenderedItem],
+    e_items: &[RenderedItem],
+    c_items: &[RenderedItem],
+) -> String {
+    match format {
+        CompileFormat::Markdown => {
+            let fmt_lines = |items: &[RenderedItem]| -> String {
+                if items.is_empty() {
+                    "(none)".to_string()
+                } else {
+                    items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n")
+                }
+            };
+            format!(
+                "## [MUST OBEY]\n{}\n\n## [AVOID]\n{}\n\n## [REFERENCE EXAMPLES]\n{}\n\n## [CONTEXT]\n{}",
+                fmt_lines(r_items),
+                fmt_lines(x_items),
+                fmt_lines(e_items),
+                fmt_lines(c_items),
+            )
+        }
+        CompileFormat::Dense => {
+            let mut blocks = Vec::new();
+            let push_block = |blocks: &mut Vec<String>, label: &str, items: &[RenderedItem]| {
+                if !items.is_empty() {
+                    let lines: Vec<String> = items.iter().map(|i| format!("- {}", i.text)).collect();
+                    blocks.push(format!("{label}:\n{}", lines.join("\n")));
+                }
+            };
+            push_block(&mut blocks, "R", r_items);
+            push_block(&mut blocks, "X", x_items);
+            push_block(&mut blocks, "E", e_items);
+            push_block(&mut blocks, "C", c_items);
+            blocks.join("\n")
+        }
+        CompileFormat::Xml => {
+            let mut out = String::from("<context>");
+            if !r_items.is_empty() {
+                out.push_str("<rules>");
+                for i in r_items {
+                    out.push_str("<r>");
+                    out.push_str(&i.text);
+                    out.push_str("</r>");
+                }
+                out.push_str("</rules>");
+            }
+            if !x_items.is_empty() {
+                out.push_str("<avoid>");
+                for i in x_items {
+                    out.push_str("<x>");
+                    out.push_str(&i.text);
+                    out.push_str("</x>");
+                }
+                out.push_str("</avoid>");
+            }
+            if !e_items.is_empty() {
+                out.push_str("<examples>");
+                for i in e_items {
+                    if let (Some(inp), Some(body)) = (&i.ex_input, &i.ex_output) {
+                        out.push_str("<e in=\"");
+                        out.push_str(&escape_xml_attr(inp));
+                        out.push_str("\">");
+                        out.push_str(body);
+                        out.push_str("</e>");
+                    } else {
+                        out.push_str("<e>");
+                        out.push_str(&i.text);
+                        out.push_str("</e>");
+                    }
+                }
+                out.push_str("</examples>");
+            }
+            if !c_items.is_empty() {
+                out.push_str("<facts>");
+                for i in c_items {
+                    out.push_str("<c>");
+                    out.push_str(&i.text);
+                    out.push_str("</c>");
+                }
+                out.push_str("</facts>");
+            }
+            out.push_str("</context>");
+            out
+        }
     }
 }

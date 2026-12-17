@@ -308,13 +308,30 @@ impl YoonDb {
             Some(cid) => cid,
             None => {
                 if req.branch == "main" && self.commits.is_empty() {
+                    let format = req.format.unwrap_or(req.profile.spec().format);
+                    let empty_md = match format {
+                        crate::compiler::CompileFormat::Markdown => "## [MUST OBEY]\n(none)\n\n## [AVOID]\n(none)\n\n## [REFERENCE EXAMPLES]\n(none)\n\n## [CONTEXT]\n(none)".to_string(),
+                        crate::compiler::CompileFormat::Dense => String::new(),
+                        crate::compiler::CompileFormat::Xml => "<context></context>".to_string(),
+                    };
+                    let est = crate::compiler::estimate_tokens(&empty_md);
+                    let hash = crate::compiler::fnv1a_64_hex(empty_md.as_bytes());
                     return Ok(crate::compiler::CompiledContext {
-                        markdown: "## [MUST OBEY]\n(none)\n\n## [AVOID]\n(none)\n\n## [REFERENCE EXAMPLES]\n(none)\n\n## [CONTEXT]\n(none)".to_string(),
-                        estimated_tokens: 32,
+                        markdown: empty_md,
+                        format,
+                        estimated_tokens: est,
                         included_ids: Vec::new(),
                         pruned_superseded_count: 0,
                         graph_expanded_count: 0,
                         degraded_offline: false,
+                        stats: crate::compiler::CompileStats {
+                            estimated_tokens: est,
+                            compact_text_hits: 0,
+                            truncated_nodes_count: 0,
+                            deduped_by_tag_count: 0,
+                            prefix_hash: hash,
+                            compile_ms: 0.0,
+                        },
                     });
                 }
                 self.branch_head(&req.branch)?

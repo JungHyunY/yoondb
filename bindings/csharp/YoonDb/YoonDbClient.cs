@@ -7,16 +7,31 @@ namespace YoonDb;
 
 public sealed record CompileContextRequest(
     [property: JsonPropertyName("profile")] string? Profile = null,
+    [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("branch")] string? Branch = null,
     [property: JsonPropertyName("as_of")] ulong? AsOf = null,
     [property: JsonPropertyName("project")] string? Project = null,
     [property: JsonPropertyName("query")] string? Query = null,
     [property: JsonPropertyName("tags")] IReadOnlyList<string>? Tags = null,
+    [property: JsonPropertyName("max_rules")] int? MaxRules = null,
     [property: JsonPropertyName("limit")] int? Limit = null,
+    [property: JsonPropertyName("max_context")] int? MaxContext = null,
     [property: JsonPropertyName("max_antipatterns")] int? MaxAntipatterns = null,
     [property: JsonPropertyName("max_exemplars")] int? MaxExemplars = null,
+    [property: JsonPropertyName("max_per_tag")] int? MaxPerTag = null,
+    [property: JsonPropertyName("include_1hop")] bool? Include1Hop = null,
     [property: JsonPropertyName("max_hops")] int? MaxHops = null,
-    [property: JsonPropertyName("max_tokens")] int? MaxTokens = null);
+    [property: JsonPropertyName("max_tokens")] int? MaxTokens = null,
+    [property: JsonPropertyName("stable_prefix_sort")] bool? StablePrefixSort = null,
+    [property: JsonPropertyName("max_node_tokens")] int? MaxNodeTokens = null,
+    [property: JsonPropertyName("prefer_compact_text")] bool? PreferCompactText = null);
+
+public sealed record CompileStatsDto(
+    [property: JsonPropertyName("estimated_tokens")] int EstimatedTokens,
+    [property: JsonPropertyName("compact_text_hits")] int CompactTextHits,
+    [property: JsonPropertyName("truncated_nodes_count")] int TruncatedNodesCount,
+    [property: JsonPropertyName("deduped_by_tag_count")] int DedupedByTagCount,
+    [property: JsonPropertyName("prefix_hash")] string PrefixHash);
 
 internal sealed record OpenConfigDto(
     [property: JsonPropertyName("embedder")] EmbedderConfigDto Embedder);
