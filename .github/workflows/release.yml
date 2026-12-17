@@ -36,27 +36,43 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       is_dry_run: ${{ steps.meta.outputs.is_dry_run }}
       skip_macos: ${{ steps.meta.outputs.skip_macos }}
+      matrix_json: ${{ steps.meta.outputs.matrix_json }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Compute SemVer and dry-run flag
+      - name: Compute SemVer, dry-run flag, and build matrix
         id: meta
-        shell: bash
+        shell: python3
         run: |
-          if [[ "${{ github.ref_type }}" == "tag" ]]; then
-            RAW_TAG="${{ github.ref_name }}"
-            echo "version=${RAW_TAG#v}" >> "$GITHUB_OUTPUT"
-            echo "is_dry_run=false" >> "$GITHUB_OUTPUT"
-            echo "skip_macos=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
-            echo "is_dry_run=${{ inputs.dry_run }}" >> "$GITHUB_OUTPUT"
-            echo "skip_macos=${{ inputs.skip_macos }}" >> "$GITHUB_OUTPUT"
-            if [[ "${{ inputs.skip_macos }}" == "true" ]]; then
-              echo "::warning::skip_macos=true: macOS builds and Homebrew tap update are skipped."
-            fi
-          fi
+          import json, os
+          ref_type = "${{ github.ref_type }}"
+          if ref_type == "tag":
+              raw_tag = "${{ github.ref_name }}"
+              ver = raw_tag[1:] if raw_tag.startswith("v") else raw_tag
+              is_dry = "false"
+              skip_mac = "false"
+          else:
+              ver = "${{ inputs.version }}"
+              is_dry = "${{ inputs.dry_run }}".lower()
+              skip_mac = "${{ inputs.skip_macos }}".lower()
+              if skip_mac == "true":
+                  print("::warning::skip_macos=true: macOS builds and Homebrew tap update are skipped.")
+
+          matrix = [
+              {"os": "windows-latest", "target": "x86_64-pc-windows-msvc", "cargo_target_dir": "x86_64-pc-windows-msvc", "asset_name": "windows-x86_64", "cli_bin": "yoondb.exe", "ffi_lib": "yoondb_ffi.dll", "archive": "zip", "cross": False, "zigbuild": False},
+              {"os": "macos-latest", "target": "aarch64-apple-darwin", "cargo_target_dir": "aarch64-apple-darwin", "asset_name": "macos-aarch64", "cli_bin": "yoondb", "ffi_lib": "libyoondb_ffi.dylib", "archive": "tar.gz", "cross": False, "zigbuild": False},
+              {"os": "macos-latest", "target": "x86_64-apple-darwin", "cargo_target_dir": "x86_64-apple-darwin", "asset_name": "macos-x86_64", "cli_bin": "yoondb", "ffi_lib": "libyoondb_ffi.dylib", "archive": "tar.gz", "cross": True, "zigbuild": False},
+              {"os": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu.2.28", "cargo_target_dir": "x86_64-unknown-linux-gnu", "asset_name": "linux-x86_64-gnu", "cli_bin": "yoondb", "ffi_lib": "libyoondb_ffi.so", "archive": "tar.gz", "cross": False, "zigbuild": True},
+          ]
+          if skip_mac == "true":
+              matrix = [m for m in matrix if not m["os"].startswith("macos")]
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version={ver}\n")
+              fh.write(f"is_dry_run={is_dry}\n")
+              fh.write(f"skip_macos={skip_mac}\n")
+              fh.write(f"matrix_json={json.dumps(matrix)}\n")
 
       - name: Guard Cargo.toml version on non-dry-run release
         if: steps.meta.outputs.is_dry_run == 'false'
@@ -77,51 +93,11 @@ jobs:
   build:
     name: Build (${{ matrix.asset_name }})
     needs: resolve-version
-    if: ${{ !startsWith(matrix.os, 'macos') || needs.resolve-version.outputs.skip_macos != 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            cargo_target_dir: x86_64-pc-windows-msvc
-            asset_name: windows-x86_64
-            cli_bin: yoondb.exe
-            ffi_lib: yoondb_ffi.dll
-            archive: zip
-            cross: false
-            zigbuild: false
-
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            cargo_target_dir: aarch64-apple-darwin
-            asset_name: macos-aarch64
-            cli_bin: yoondb
-            ffi_lib: libyoondb_ffi.dylib
-            archive: tar.gz
-            cross: false
-            zigbuild: false
-
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            cargo_target_dir: x86_64-apple-darwin
-            asset_name: macos-x86_64
-            cli_bin: yoondb
-            ffi_lib: libyoondb_ffi.dylib
-            archive: tar.gz
-            cross: true
-            zigbuild: false
-
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu.2.28
-            cargo_target_dir: x86_64-unknown-linux-gnu
-            asset_name: linux-x86_64-gnu
-            cli_bin: yoondb
-            ffi_lib: libyoondb_ffi.so
-            archive: tar.gz
-            cross: false
-            zigbuild: true
+        include: ${{ fromJSON(needs.resolve-version.outputs.matrix_json) }}
 
     steps:
       - name: Checkout
