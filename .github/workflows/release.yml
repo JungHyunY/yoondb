@@ -43,19 +43,26 @@ jobs:
 
       - name: Compute SemVer, dry-run flag, and build matrix
         id: meta
-        shell: python3
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
+          python3 - <<'EOF'
           import json, os
-          ref_type = "${{ github.ref_type }}"
+          ref_type = os.environ["REF_TYPE"]
           if ref_type == "tag":
-              raw_tag = "${{ github.ref_name }}"
+              raw_tag = os.environ["REF_NAME"]
               ver = raw_tag[1:] if raw_tag.startswith("v") else raw_tag
               is_dry = "false"
               skip_mac = "false"
           else:
-              ver = "${{ inputs.version }}"
-              is_dry = "${{ inputs.dry_run }}".lower()
-              skip_mac = "${{ inputs.skip_macos }}".lower()
+              ver = os.environ["INPUT_VERSION"]
+              is_dry = os.environ["INPUT_DRY_RUN"].lower()
+              skip_mac = os.environ["INPUT_SKIP_MACOS"].lower()
               if skip_mac == "true":
                   print("::warning::skip_macos=true: macOS builds and Homebrew tap update are skipped.")
 
@@ -73,12 +80,16 @@ jobs:
               fh.write(f"is_dry_run={is_dry}\n")
               fh.write(f"skip_macos={skip_mac}\n")
               fh.write(f"matrix_json={json.dumps(matrix)}\n")
+          EOF
 
       - name: Guard Cargo.toml version on non-dry-run release
         if: steps.meta.outputs.is_dry_run == 'false'
-        shell: python3
+        shell: bash
+        env:
+          REL_VER: ${{ steps.meta.outputs.version }}
         run: |
-          import tomllib
+          python3 - <<'EOF'
+          import os, tomllib
           cli_toml = tomllib.load(open("crates/yoondb-cli/Cargo.toml", "rb"))
           pkg_ver = cli_toml["package"]["version"]
           if isinstance(pkg_ver, dict) and pkg_ver.get("workspace"):
@@ -86,9 +97,10 @@ jobs:
               cargo_ver = root_toml["workspace"]["package"]["version"]
           else:
               cargo_ver = pkg_ver
-          rel_ver = "${{ steps.meta.outputs.version }}"
+          rel_ver = os.environ["REL_VER"]
           assert cargo_ver == rel_ver, f"Version mismatch: Cargo={cargo_ver} != Release={rel_ver}"
           print(f"Verified Cargo version == Release version == {cargo_ver}")
+          EOF
 
   build:
     name: Build (${{ matrix.asset_name }})
@@ -276,10 +288,11 @@ jobs:
         run: dotnet pack bindings/csharp/YoonDb/YoonDb.csproj -c Release -p:PackageVersion=${{ needs.resolve-version.outputs.version }} -o dist/nuget
 
       - name: Verify Multi-RID .nupkg contents
-        shell: python3
+        shell: bash
         env:
           SKIP_MACOS: ${{ needs.resolve-version.outputs.skip_macos }}
         run: |
+          python3 - <<'EOF'
           import glob, os, zipfile
           pkgs = [p for p in glob.glob("dist/nuget/*.nupkg") if not p.endswith(".snupkg")]
           assert len(pkgs) == 1, pkgs
@@ -300,6 +313,7 @@ jobs:
           missing = [r for r in required if r not in names]
           assert not missing, f"Missing from nupkg: {missing}"
           print("Verified nupkg:", pkgs[0])
+          EOF
 
       - name: Smoke test local NuGet package
         shell: bash
