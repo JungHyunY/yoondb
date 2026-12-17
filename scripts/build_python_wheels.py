@@ -140,6 +140,7 @@ def main() -> None:
     parser.add_argument("--artifacts-dir", default=None)
     parser.add_argument("--out-dir", default="dist/pypi")
     parser.add_argument("--target", default=None, choices=list(TARGETS.keys()))
+    parser.add_argument("--skip-macos", action="store_true")
     args = parser.parse_args()
 
     root_dir = pathlib.Path.cwd()
@@ -147,7 +148,12 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     artifacts_dir = (root_dir / args.artifacts_dir).resolve() if args.artifacts_dir else None
 
-    selected = {args.target: TARGETS[args.target]} if args.target else TARGETS
+    if args.target:
+        selected = {args.target: TARGETS[args.target]}
+    elif args.skip_macos:
+        selected = {k: v for k, v in TARGETS.items() if not k.startswith("macosx_")}
+    else:
+        selected = TARGETS
     built = []
     for plat_tag, spec in selected.items():
         whl = build_wheel(args.version, plat_tag, spec, root_dir, artifacts_dir, out_dir)

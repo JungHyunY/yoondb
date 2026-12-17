@@ -16,6 +16,11 @@ on:
         required: true
         default: true
         type: boolean
+      skip_macos:
+        description: "Skip macOS builds and Homebrew formula update (temporary runner outage workaround)"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -30,6 +35,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       is_dry_run: ${{ steps.meta.outputs.is_dry_run }}
+      skip_macos: ${{ steps.meta.outputs.skip_macos }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,9 +48,14 @@ jobs:
             RAW_TAG="${{ github.ref_name }}"
             echo "version=${RAW_TAG#v}" >> "$GITHUB_OUTPUT"
             echo "is_dry_run=false" >> "$GITHUB_OUTPUT"
+            echo "skip_macos=false" >> "$GITHUB_OUTPUT"
           else
             echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
             echo "is_dry_run=${{ inputs.dry_run }}" >> "$GITHUB_OUTPUT"
+            echo "skip_macos=${{ inputs.skip_macos }}" >> "$GITHUB_OUTPUT"
+            if [[ "${{ inputs.skip_macos }}" == "true" ]]; then
+              echo "::warning::skip_macos=true: macOS builds and Homebrew tap update are skipped."
+            fi
           fi
 
       - name: Guard Cargo.toml version on non-dry-run release
@@ -66,6 +77,7 @@ jobs:
   build:
     name: Build (${{ matrix.asset_name }})
     needs: resolve-version
+    if: ${{ !startsWith(matrix.os, 'macos') || needs.resolve-version.outputs.skip_macos != 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -274,21 +286,25 @@ jobs:
         shell: bash
         run: |
           mkdir -p bindings/csharp/YoonDb/runtimes/win-x64/native
-          mkdir -p bindings/csharp/YoonDb/runtimes/osx-arm64/native
-          mkdir -p bindings/csharp/YoonDb/runtimes/osx-x64/native
           mkdir -p bindings/csharp/YoonDb/runtimes/linux-x64/native
           cp raw-artifacts/raw-bin-windows-x86_64/yoondb_ffi.dll bindings/csharp/YoonDb/runtimes/win-x64/native/
-          cp raw-artifacts/raw-bin-macos-aarch64/libyoondb_ffi.dylib bindings/csharp/YoonDb/runtimes/osx-arm64/native/
-          cp raw-artifacts/raw-bin-macos-x86_64/libyoondb_ffi.dylib bindings/csharp/YoonDb/runtimes/osx-x64/native/
           cp raw-artifacts/raw-bin-linux-x86_64-gnu/libyoondb_ffi.so bindings/csharp/YoonDb/runtimes/linux-x64/native/
+          if [[ "${{ needs.resolve-version.outputs.skip_macos }}" != "true" ]]; then
+            mkdir -p bindings/csharp/YoonDb/runtimes/osx-arm64/native
+            mkdir -p bindings/csharp/YoonDb/runtimes/osx-x64/native
+            cp raw-artifacts/raw-bin-macos-aarch64/libyoondb_ffi.dylib bindings/csharp/YoonDb/runtimes/osx-arm64/native/
+            cp raw-artifacts/raw-bin-macos-x86_64/libyoondb_ffi.dylib bindings/csharp/YoonDb/runtimes/osx-x64/native/
+          fi
 
       - name: Pack NuGet (.nupkg)
         run: dotnet pack bindings/csharp/YoonDb/YoonDb.csproj -c Release -p:PackageVersion=${{ needs.resolve-version.outputs.version }} -o dist/nuget
 
       - name: Verify Multi-RID .nupkg contents
         shell: python3
+        env:
+          SKIP_MACOS: ${{ needs.resolve-version.outputs.skip_macos }}
         run: |
-          import glob, zipfile
+          import glob, os, zipfile
           pkgs = [p for p in glob.glob("dist/nuget/*.nupkg") if not p.endswith(".snupkg")]
           assert len(pkgs) == 1, pkgs
           with zipfile.ZipFile(pkgs[0]) as zf:
@@ -298,10 +314,13 @@ jobs:
               "lib/net9.0/YoonDb.dll",
               "lib/net10.0/YoonDb.dll",
               "runtimes/win-x64/native/yoondb_ffi.dll",
-              "runtimes/osx-arm64/native/libyoondb_ffi.dylib",
-              "runtimes/osx-x64/native/libyoondb_ffi.dylib",
               "runtimes/linux-x64/native/libyoondb_ffi.so",
           ]
+          if os.environ.get("SKIP_MACOS") != "true":
+              required.extend([
+                  "runtimes/osx-arm64/native/libyoondb_ffi.dylib",
+                  "runtimes/osx-x64/native/libyoondb_ffi.dylib",
+              ])
           missing = [r for r in required if r not in names]
           assert not missing, f"Missing from nupkg: {missing}"
           print("Verified nupkg:", pkgs[0])
@@ -350,6 +369,7 @@ jobs:
   update-homebrew:
     name: Render & Update Homebrew Formula
     needs: [resolve-version, checksums]
+    if: needs.resolve-version.outputs.skip_macos != 'true'
     runs-on: ubuntu-latest
     environment: release
     steps:
@@ -416,7 +436,12 @@ jobs:
           path: raw-artifacts
 
       - name: Stage & pack npm tarballs
-        run: node scripts/stage_npm.mjs --version "${{ needs.resolve-version.outputs.version }}" --artifacts-dir raw-artifacts --out-dir dist/npm
+        run: |
+          EXTRA_ARGS=""
+          if [[ "${{ needs.resolve-version.outputs.skip_macos }}" == "true" ]]; then
+            EXTRA_ARGS="--skip-macos"
+          fi
+          node scripts/stage_npm.mjs --version "${{ needs.resolve-version.outputs.version }}" --artifacts-dir raw-artifacts --out-dir dist/npm $EXTRA_ARGS
 
       - name: Smoke test local npm packages
         shell: bash
@@ -475,7 +500,12 @@ jobs:
           path: raw-artifacts
 
       - name: Build 4-OS wheels
-        run: python3 scripts/build_python_wheels.py --version "${{ needs.resolve-version.outputs.version }}" --artifacts-dir raw-artifacts --out-dir dist/pypi
+        run: |
+          EXTRA_ARGS=""
+          if [[ "${{ needs.resolve-version.outputs.skip_macos }}" == "true" ]]; then
+            EXTRA_ARGS="--skip-macos"
+          fi
+          python3 scripts/build_python_wheels.py --version "${{ needs.resolve-version.outputs.version }}" --artifacts-dir raw-artifacts --out-dir dist/pypi $EXTRA_ARGS
 
       - name: Check wheel metadata with twine
         run: |

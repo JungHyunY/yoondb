@@ -48,6 +48,7 @@ function parseArgs(argv) {
     artifactsDir: "",
     outDir: "dist/npm",
     currentPlatformOnly: false,
+    skipMacos: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -55,6 +56,7 @@ function parseArgs(argv) {
     else if (a === "--artifacts-dir" && argv[i + 1]) opts.artifactsDir = argv[++i];
     else if (a === "--out-dir" && argv[i + 1]) opts.outDir = argv[++i];
     else if (a === "--current-platform-only") opts.currentPlatformOnly = true;
+    else if (a === "--skip-macos") opts.skipMacos = true;
   }
   return opts;
 }
@@ -87,9 +89,12 @@ function main() {
   const outDirAbs = path.resolve(rootDir, opts.outDir);
   fs.mkdirSync(outDirAbs, { recursive: true });
 
-  const targets = opts.currentPlatformOnly
+  let targets = opts.currentPlatformOnly
     ? PLATFORMS.filter((p) => p.os === process.platform && p.arch === process.arch)
     : PLATFORMS;
+  if (opts.skipMacos) {
+    targets = targets.filter((p) => p.os !== "darwin");
+  }
 
   if (targets.length === 0) {
     throw new Error(`No matching npm platform target for ${process.platform}:${process.arch}`);
