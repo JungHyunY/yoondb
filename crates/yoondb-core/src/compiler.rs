@@ -79,7 +79,7 @@ impl CompileProfile {
                 include_1hop: false,
                 stable_prefix_sort: true,
                 max_per_tag: Some(1),
-                max_node_tokens: Some(28),
+                max_node_tokens: Some(40),
                 prefer_compact_text: true,
                 ratios: [40, 20, 30, 10],
                 max_rules: 4,
@@ -183,6 +183,7 @@ pub struct CompileStats {
     pub truncated_nodes_count: usize,
     pub deduped_by_tag_count: usize,
     pub prefix_hash: String,
+    pub compile_ms: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -241,6 +242,7 @@ pub fn compile_context_from_state(
     vectors: &HashMap<(u64, String), Vec<half::f16>>,
     req: &CompileRequest,
 ) -> Result<CompiledContext> {
+    let t0 = std::time::Instant::now();
     let prof = req.profile.spec();
     let format = req.format.unwrap_or(prof.format);
     let max_tokens = req.max_tokens.unwrap_or(prof.max_tokens);
@@ -557,6 +559,7 @@ pub fn compile_context_from_state(
     let estimated_tokens = estimate_tokens(&rendered);
     stats.estimated_tokens = estimated_tokens;
     stats.prefix_hash = fnv1a_64_hex(rendered.as_bytes());
+    stats.compile_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
 
     Ok(CompiledContext {
         markdown: rendered,
@@ -649,13 +652,21 @@ fn extract_exemplar_pair(node: &Node) -> Option<(String, String)> {
 
 fn first_sentence(text: &str) -> String {
     let trimmed = text.trim();
-    if let Some(idx) = trimmed.find('\n') {
-        return trimmed[..idx].trim().to_string();
+    let newline_idx = trimmed.find('\n');
+    let sentence_idx = trimmed
+        .match_indices(". ")
+        .map(|(idx, _)| idx)
+        .find(|&idx| {
+            let prev_is_dot = idx > 0 && trimmed.as_bytes().get(idx - 1) == Some(&b'.');
+            !prev_is_dot
+        });
+
+    match (newline_idx, sentence_idx) {
+        (Some(nl), Some(dot)) if dot < nl => trimmed[..=dot].trim().to_string(),
+        (Some(nl), _) => trimmed[..nl].trim().to_string(),
+        (None, Some(dot)) => trimmed[..=dot].trim().to_string(),
+        (None, None) => trimmed.to_string(),
     }
-    if let Some(idx) = trimmed.find(". ") {
-        return trimmed[..=idx].trim().to_string();
-    }
-    trimmed.to_string()
 }
 
 fn truncate_to_raw_tokens(text: &str, max_tok: usize, suffix: &str) -> (String, bool) {

@@ -62,7 +62,7 @@ cargo build --release -p yoondb-cli -p yoondb-ffi
 
 ### Compact Profile (`en_dense` Default)
 
-Use `--profile compact` (defaulting to `--format dense`) for ultra-low-latency local LLMs (`300`-token budget, `28`-token per-node cap, `R:`/`X:`/`E:`/`C:` sections, `stable_prefix_sort`, and anti-oversteering `max_per_tag`):
+Use `--profile compact` (defaulting to `--format dense`) for ultra-low-latency local LLMs (`300`-token budget, `40`-token per-node cap, `R:`/`X:`/`E:`/`C:` sections, `stable_prefix_sort`, and anti-oversteering `max_per_tag`):
 
 ```bash
 yoondb compile --db ./memory.ydb --profile compact --format dense --project my-app --query "cache rule"

@@ -330,6 +330,7 @@ impl YoonDb {
                             truncated_nodes_count: 0,
                             deduped_by_tag_count: 0,
                             prefix_hash: hash,
+                            compile_ms: 0.0,
                         },
                     });
                 }

@@ -338,7 +338,7 @@ fn compact_falls_back_to_deterministic_truncation_without_compact_text() {
     let _ = std::fs::remove_file(&db_path);
     let mut db = YoonDb::open(&db_path).unwrap();
 
-    let long_rule = "Always validate input bounds before allocating buffers and never trust unverified external lengths in memory copy operations across boundaries.";
+    let long_rule = "Always validate input bounds before allocating buffers and never trust unverified external lengths in memory copy operations across boundaries or unguarded pointer offsets in FFI layers when handling untrusted payloads.";
     db.commit(
         "main",
         "seed long node",
@@ -646,4 +646,76 @@ fn legacy_v030_request_json_deserializes_with_defaults() {
     assert_eq!(req.max_per_tag, None);
     assert_eq!(req.include_1hop, None);
     assert_eq!(req.stable_prefix_sort, None);
+}
+
+#[test]
+fn first_sentence_skips_ellipsis_in_antipattern() {
+    let db_path = temp_db_path("compact_ellipsis_ap");
+    let _ = std::fs::remove_file(&db_path);
+    let mut db = YoonDb::open(&db_path).unwrap();
+
+    db.commit(
+        "main",
+        "seed ellipsis",
+        vec![TxMutation::UpsertNode(make_node_meta(
+            "ap-ell",
+            NodeType::Antipattern,
+            "orm-app",
+            "Select Ellipsis",
+            "SELECT ... INTO TABLE cache_tbl must be read_only. Secondary note.",
+            vec!["sql"],
+            json!({}),
+        ))],
+    )
+    .unwrap();
+
+    let res = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("orm-app".to_string()),
+            query: Some("SELECT".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert!(res
+        .markdown
+        .contains("SELECT ... INTO TABLE cache_tbl must be read_only."));
+    assert!(!res.markdown.contains("Secondary note."));
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[test]
+fn compact_preserves_db_write_boolean_within_node_cap() {
+    let db_path = temp_db_path("compact_40tok");
+    let _ = std::fs::remove_file(&db_path);
+    let mut db = YoonDb::open(&db_path).unwrap();
+
+    db.commit(
+        "main",
+        "seed db_write rule",
+        vec![TxMutation::UpsertNode(make_node_meta(
+            "c-dbw",
+            NodeType::Constraint,
+            "orm-app",
+            "DB Write",
+            "Only transparent zt_*/zmm_*/zfi_* writes (no INTO TABLE) or COMMIT_TX => db_write, is_db_write=true.",
+            vec!["db_write"],
+            json!({ "compact_text": "Only transparent zt_*/zmm_*/zfi_* writes (no INTO TABLE) or COMMIT_TX => db_write, is_db_write=true." }),
+        ))],
+    )
+    .unwrap();
+
+    let res = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("orm-app".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert_eq!(res.stats.truncated_nodes_count, 0);
+    assert!(res.markdown.contains("is_db_write=true."));
+    assert!(res.stats.compile_ms >= 0.0);
+    let _ = std::fs::remove_file(&db_path);
 }
