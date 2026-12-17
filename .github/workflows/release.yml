@@ -322,15 +322,29 @@ jobs:
           EOF
           dotnet run --project "$TMP/NuGetSmoke.csproj" -c Release
 
+      - name: Check NuGet OIDC configuration
+        id: check-nuget
+        if: needs.resolve-version.outputs.is_dry_run == 'false'
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        shell: bash
+        run: |
+          if [ -n "$NUGET_USER" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::NUGET_USER secret not set, skipping NuGet publish"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: NuGet OIDC Login
         id: nuget-login
-        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.NUGET_USER != ''
+        if: steps.check-nuget.outputs.configured == 'true'
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }}
 
       - name: Publish to NuGet.org
-        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.NUGET_USER != ''
+        if: steps.check-nuget.outputs.configured == 'true'
         run: dotnet nuget push "dist/nuget/*.nupkg" --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
 
   update-homebrew:
@@ -359,10 +373,16 @@ jobs:
           ruby -c Formula/yoondb.rb
 
       - name: Push Formula to Homebrew Tap
-        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.HOMEBREW_TAP_TOKEN != '' && vars.HOMEBREW_TAP_REPO != ''
+        if: needs.resolve-version.outputs.is_dry_run == 'false' && vars.HOMEBREW_TAP_REPO != ''
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         shell: bash
         run: |
-          git clone "https://x-access-token:${{ secrets.HOMEBREW_TAP_TOKEN }}@github.com/${{ vars.HOMEBREW_TAP_REPO }}.git" tap-repo
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN not set, skipping tap push"
+            exit 0
+          fi
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ vars.HOMEBREW_TAP_REPO }}.git" tap-repo
           mkdir -p tap-repo/Formula
           cp Formula/yoondb.rb tap-repo/Formula/yoondb.rb
           cd tap-repo
@@ -415,11 +435,15 @@ jobs:
           '
 
       - name: Publish npm packages
-        if: needs.resolve-version.outputs.is_dry_run == 'false' && secrets.NPM_TOKEN != ''
+        if: needs.resolve-version.outputs.is_dry_run == 'false'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         shell: bash
         run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN not set, skipping npm publish"
+            exit 0
+          fi
           for pkg in dist/npm/yoondb-cli-*.tgz; do
             npm publish "$pkg" --access public --provenance
           done
