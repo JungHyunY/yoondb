@@ -489,7 +489,10 @@ jobs:
           cd "$TMP"
           npm init -y >/dev/null
           npm install "$GITHUB_WORKSPACE/dist/npm/$HOST_PKG" "$GITHUB_WORKSPACE/dist/npm/$ROOT_PKG"
-          npx --no-install yoondb --help
+          ls -la node_modules/.bin
+          ./node_modules/.bin/yoondb --version
+          ./node_modules/.bin/yoondb --help
+          npm exec --no -- yoondb --version
           node -e '
             import("yoondb").then(async ({ commit, compile }) => {
               const db = process.cwd() + "/smoke.ydb";
