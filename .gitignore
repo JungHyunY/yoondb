@@ -11,5 +11,7 @@ Formula/
 bindings/csharp/YoonDb/runtimes/
 bindings/python/src/yoondb/bin/
 packages/npm/*/bin/
+!packages/npm/yoondb/bin/
+!packages/npm/yoondb/bin/yoondb.js
 packages/npm/*.tgz
 .vs/

@@ -12,6 +12,11 @@
   "bin": {
     "yoondb": "./bin/yoondb.js"
   },
+  "files": [
+    "bin/",
+    "index.mjs",
+    "index.d.ts"
+  ],
   "exports": {
     ".": {
       "types": "./index.d.ts",
