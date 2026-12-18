@@ -515,12 +515,22 @@ jobs:
             echo "::warning::NPM_TOKEN not set, skipping npm publish"
             exit 0
           fi
+          publish_if_missing() {
+            local tgz="$1"
+            local spec
+            spec=$(tar -xOzf "$tgz" package/package.json | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); process.stdout.write(`${d.name}@${d.version}`);')
+            if npm view "$spec" version >/dev/null 2>&1; then
+              echo "Already published: $spec, skipping."
+              return 0
+            fi
+            npm publish "$tgz" --access public --provenance
+          }
           for pkg in dist/npm/yoondb-cli-*.tgz; do
-            npm publish "$pkg" --access public --provenance
+            publish_if_missing "$pkg"
           done
           sleep 5
           ROOT_TGZ=$(ls dist/npm/yoondb-[0-9]*.tgz | head -n 1)
-          npm publish "$ROOT_TGZ" --access public --provenance
+          publish_if_missing "$ROOT_TGZ"
 
   publish-pypi:
     name: Build & Publish PyPI Wheels
@@ -571,3 +581,4 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/pypi
+          skip-existing: true
