@@ -27,8 +27,29 @@ uvx yoondb --version
 # .NET 8 / 9 / 10 (NuGet Multi-RID + Native AOT)
 dotnet add package YoonDb
 
-# Homebrew (macOS / Linux x86_64)
+# Homebrew (coming in v0.4.1)
 brew install JungHyunY/tap/yoondb
+```
+
+## Supported Platforms
+
+> **Note (`v0.4.0`):** Prebuilt binaries and registry packages for **Windows (`x86_64`)** and **Linux (`x86_64`, `glibc 2.28+`)** are available now.
+> **macOS (`arm64` / `x86_64`) prebuilt packages and Homebrew (`brew install JungHyunY/tap/yoondb`) are planned for `v0.4.1`** due to temporary GitHub-hosted macOS runner availability issues during the `v0.4.0` release.
+
+| Platform | Arch / Runtime | `v0.4.0` Status | Distribution Channels |
+| :--- | :--- | :--- | :--- |
+| **Windows** | `x86_64` | Supported | GitHub Release, npm (`yoondb`), PyPI (`win_amd64`), NuGet (`YoonDb` `win-x64`) |
+| **Linux** | `x86_64` (`glibc 2.28+`) | Supported | GitHub Release, npm (`yoondb`), PyPI (`manylinux_2_28_x86_64`), NuGet (`YoonDb` `linux-x64`) |
+| **macOS** | `arm64`, `x86_64` | Coming in `v0.4.1` | Source build via Cargo until `v0.4.1` |
+| **Homebrew** | macOS / Linux tap | Coming in `v0.4.1` | Deferred alongside macOS binaries |
+
+**Using macOS today?** Prebuilt `darwin-*` packages and wheels are not included in `v0.4.0` yet, so `npx yoondb`, `uvx yoondb`, NuGet native loading, and `brew install` will wait until `v0.4.1`. You can build the CLI from source right now:
+
+```bash
+git clone --branch v0.4.0 https://github.com/JungHyunY/yoondb.git
+cd yoondb
+cargo build --release -p yoondb-cli
+./target/release/yoondb --version
 ```
 
 ### Build from Source
