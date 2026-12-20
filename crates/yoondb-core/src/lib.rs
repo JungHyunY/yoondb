@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod capsule;
 pub mod compiler;
 pub mod engine;
@@ -9,6 +10,11 @@ pub mod store;
 pub mod superblock;
 pub mod vector;
 
+pub use audit::{
+    default_audit_log_path, default_lock_path, format_unix_secs_rfc3339, read_audit_file,
+    rfc3339_utc_now, sanitize_actor_id, ActorContext, ActorType, AuditLogger, AuditRecord,
+    MAX_ACTOR_ID_LEN,
+};
 pub use capsule::{render_diff_capsule, render_snapshot_capsule};
 pub use compiler::{
     compile_context_from_state, estimate_tokens, fnv1a_64_hex, CompileFormat, CompileProfile,

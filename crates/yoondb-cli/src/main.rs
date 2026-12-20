@@ -2,9 +2,14 @@ use std::env;
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process;
+use std::str::FromStr;
 
 use yoondb_cli::mcp::{dispatch_tool, handle_stdio, EmbedderSpec, McpConfig};
-use yoondb_core::{render_diff_capsule, render_snapshot_capsule, YoonDb};
+use yoondb_cli::server::{check_not_served, run_server, ServeConfig};
+use yoondb_core::{
+    default_audit_log_path, read_audit_file, render_diff_capsule, render_snapshot_capsule,
+    ActorType, AuditRecord, YoonDb,
+};
 use yoondb_embed::{sync_pending_embeddings_lock_free, OllamaEmbedder};
 
 fn arg_value(args: &[String], flag: &str) -> Option<String> {
@@ -13,28 +18,215 @@ fn arg_value(args: &[String], flag: &str) -> Option<String> {
         .map(|w| w[1].clone())
 }
 
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
+}
+
+fn usage_text() -> &'static str {
+    "Usage:\n\
+  yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--ollama-url <url> --model <name>]\n\
+  yoondb audit --db <file.ydb> [--actor-id <id>] [--op <op>] [--limit 20] [--audit-log <path.jsonl>] [--endpoint <url>] [--api-key <key>] [--json]\n\
+  yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n\
+  yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n\
+  yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]\n\
+  yoondb commit --db <file.ydb> --json <json|-> [--compact-text <text>] [--actor-id <id>] [--actor-type <type>] [--session-id <id>] [--require-actor-id] [--endpoint <url>] [--api-key <key>] (single-node --compact-text only; use per-node metadata.compact_text for batches)\n\
+  yoondb query --db <file.ydb> --json <json|->\n\
+  yoondb compile --db <file.ydb> [--json <json|->] [--profile agent|small_llm|compact] [--format markdown|dense|xml] [--max-per-tag N] [--no-1hop] [--stable-prefix] [--actor-id <id>] [--actor-type <type>] [--session-id <id>] [--endpoint <url>] [--api-key <key>]"
+}
+
+fn http_proxy_post(
+    endpoint: &str,
+    path: &str,
+    api_key: Option<&str>,
+    actor_id: Option<&str>,
+    actor_type: Option<&str>,
+    session_id: Option<&str>,
+    body: &serde_json::Value,
+) -> Result<String, String> {
+    let url = format!("{}{}", endpoint.trim_end_matches('/'), path);
+    let mut req = ureq::post(&url).set("Content-Type", "application/json");
+    if let Some(key) = api_key.filter(|s| !s.trim().is_empty()) {
+        req = req.set("Authorization", &format!("Bearer {}", key.trim()));
+    }
+    if let Some(aid) = actor_id.filter(|s| !s.trim().is_empty()) {
+        req = req.set("X-YoonDB-Actor-Id", aid.trim());
+    }
+    if let Some(atype) = actor_type.filter(|s| !s.trim().is_empty()) {
+        req = req.set("X-YoonDB-Actor-Type", atype.trim());
+    }
+    if let Some(sid) = session_id.filter(|s| !s.trim().is_empty()) {
+        req = req.set("X-YoonDB-Session-Id", sid.trim());
+    }
+    match req.send_json(body.clone()) {
+        Ok(resp) => resp
+            .into_string()
+            .map_err(|e| format!("failed to read server response: {e}")),
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            Err(format!("server returned HTTP {code}: {text}"))
+        }
+        Err(e) => Err(format!("request to {url} failed: {e}")),
+    }
+}
+
+fn http_proxy_get_audit(
+    endpoint: &str,
+    api_key: Option<&str>,
+    limit: usize,
+    actor_id: Option<&str>,
+    op: Option<&str>,
+) -> Result<Vec<AuditRecord>, String> {
+    let mut query = format!("limit={limit}");
+    if let Some(aid) = actor_id.filter(|s| !s.trim().is_empty()) {
+        query.push_str(&format!("&actor_id={}", aid.trim()));
+    }
+    if let Some(o) = op.filter(|s| !s.trim().is_empty()) {
+        query.push_str(&format!("&op={}", o.trim()));
+    }
+    let url = format!("{}/v1/audit?{query}", endpoint.trim_end_matches('/'));
+    let mut req = ureq::get(&url);
+    if let Some(key) = api_key.filter(|s| !s.trim().is_empty()) {
+        req = req.set("Authorization", &format!("Bearer {}", key.trim()));
+    }
+    match req.call() {
+        Ok(resp) => {
+            let text = resp
+                .into_string()
+                .map_err(|e| format!("failed to read audit response: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("invalid audit JSON: {e}"))
+        }
+        Err(ureq::Error::Status(code, resp)) => {
+            let text = resp.into_string().unwrap_or_default();
+            Err(format!("server returned HTTP {code}: {text}"))
+        }
+        Err(e) => Err(format!("request to {url} failed: {e}")),
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!(
-            "Usage:\n  yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n  yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n  yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]"
-        );
+        eprintln!("{}", usage_text());
         process::exit(1);
     }
 
     let db_path = PathBuf::from(arg_value(&args, "--db").unwrap_or_else(|| "soul.ydb".to_string()));
     let branch = arg_value(&args, "--branch").unwrap_or_else(|| "main".to_string());
+    let endpoint = arg_value(&args, "--endpoint")
+        .or_else(|| env::var("YOONDB_ENDPOINT").ok())
+        .filter(|s| !s.trim().is_empty());
+    let api_key = arg_value(&args, "--api-key")
+        .or_else(|| env::var("YOONDB_API_KEY").ok())
+        .filter(|s| !s.trim().is_empty());
+    let actor_id_arg = arg_value(&args, "--actor-id")
+        .or_else(|| env::var("YOONDB_ACTOR_ID").ok())
+        .filter(|s| !s.trim().is_empty());
+    let actor_type_arg = arg_value(&args, "--actor-type").filter(|s| !s.trim().is_empty());
+    let session_id_arg = arg_value(&args, "--session-id").filter(|s| !s.trim().is_empty());
 
     match args[1].as_str() {
         "--version" | "-V" => {
             println!("yoondb {}", env!("CARGO_PKG_VERSION"));
         }
         "--help" | "-h" => {
-            println!(
-                "Usage:\n  yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n  yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n  yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]\n  yoondb commit --db <file.ydb> --json <json|-> [--compact-text <text>] (single-node commit only; use per-node metadata.compact_text for batches)\n  yoondb query --db <file.ydb> --json <json|->\n  yoondb compile --db <file.ydb> [--json <json|->] [--profile agent|small_llm|compact] [--format markdown|dense|xml] [--max-per-tag N] [--no-1hop] [--stable-prefix]"
-            );
+            println!("{}", usage_text());
+        }
+        "serve" => {
+            let host = arg_value(&args, "--host").unwrap_or_else(|| "127.0.0.1".to_string());
+            let port: u16 = arg_value(&args, "--port")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(4100);
+            let audit_log_path = arg_value(&args, "--audit-log").map(PathBuf::from);
+            let no_audit_log = has_flag(&args, "--no-audit-log");
+            let allow_anonymous_writes = has_flag(&args, "--allow-anonymous-writes");
+            let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
+                (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
+                _ => None,
+            };
+            let cfg = ServeConfig {
+                db_path,
+                host,
+                port,
+                api_key,
+                audit_log_path,
+                no_audit_log,
+                allow_anonymous_writes,
+                embedder,
+            };
+            let rt = tokio::runtime::Runtime::new().unwrap_or_else(|e| {
+                eprintln!("tokio runtime error: {e}");
+                process::exit(1);
+            });
+            if let Err(e) = rt.block_on(run_server(cfg)) {
+                eprintln!("serve error: {e}");
+                process::exit(1);
+            }
+        }
+        "audit" => {
+            let limit: usize = arg_value(&args, "--limit")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(20);
+            let op_filter = arg_value(&args, "--op");
+            let records = match endpoint {
+                Some(ep) => http_proxy_get_audit(
+                    &ep,
+                    api_key.as_deref(),
+                    limit,
+                    actor_id_arg.as_deref(),
+                    op_filter.as_deref(),
+                ),
+                None => {
+                    let log_path = arg_value(&args, "--audit-log")
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| default_audit_log_path(&db_path));
+                    read_audit_file(
+                        &log_path,
+                        limit,
+                        actor_id_arg.as_deref(),
+                        op_filter.as_deref(),
+                    )
+                    .map_err(|e| format!("audit read error: {e}"))
+                }
+            };
+            match records {
+                Ok(list) => {
+                    if has_flag(&args, "--json") {
+                        println!("{}", serde_json::to_string_pretty(&list).unwrap());
+                    } else if list.is_empty() {
+                        println!("(no audit entries)");
+                    } else {
+                        println!(
+                            "{:<20}  {:<7}  {:<9}  {:<24}  {:<6}  {}",
+                            "TS", "OP", "TRANSPORT", "ACTOR_ID", "STATUS", "NODES/HASH"
+                        );
+                        for r in list {
+                            let detail = if let Some(ph) = r.prefix_hash {
+                                format!("prefix={ph}")
+                            } else if !r.node_ids.is_empty() {
+                                r.node_ids.join(",")
+                            } else if let Some(err) = r.error {
+                                format!("err={err}")
+                            } else {
+                                "-".to_string()
+                            };
+                            println!(
+                                "{:<20}  {:<7}  {:<9}  {:<24}  {:<6}  {}",
+                                r.ts, r.op, r.transport, r.actor_id, r.status, detail
+                            );
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    process::exit(1);
+                }
+            }
         }
         "mcp" => {
+            if let Err(e) = check_not_served(&db_path) {
+                eprintln!("{e}");
+                process::exit(1);
+            }
             let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
                 (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
                 _ => None,
@@ -48,6 +240,10 @@ fn main() {
             }
         }
         "capsule" => {
+            if let Err(e) = check_not_served(&db_path) {
+                eprintln!("{e}");
+                process::exit(1);
+            }
             let db = YoonDb::open(&db_path).unwrap_or_else(|e| {
                 eprintln!("open error: {e}");
                 process::exit(1);
@@ -61,6 +257,10 @@ fn main() {
             println!("{md}");
         }
         "sync" => {
+            if let Err(e) = check_not_served(&db_path) {
+                eprintln!("{e}");
+                process::exit(1);
+            }
             let base_url =
                 arg_value(&args, "--ollama-url").unwrap_or_else(|| "http://127.0.0.1:11434".into());
             let model = arg_value(&args, "--model").unwrap_or_else(|| "bge-m3".into());
@@ -77,16 +277,23 @@ fn main() {
             }
         }
         "commit" | "query" | "compile" => {
-            let tool = match args[1].as_str() {
+            let cmd = args[1].as_str();
+            let tool = match cmd {
                 "commit" => "ydb_commit",
                 "query" => "ydb_query_hybrid",
                 _ => "ydb_compile_context",
             };
-            let has_compile_flags = args[1] == "compile"
+            let has_compile_flags = cmd == "compile"
                 && args.iter().any(|a| {
                     matches!(
                         a.as_str(),
-                        "--profile" | "--format" | "--project" | "--query" | "--max-per-tag" | "--no-1hop" | "--stable-prefix"
+                        "--profile"
+                            | "--format"
+                            | "--project"
+                            | "--query"
+                            | "--max-per-tag"
+                            | "--no-1hop"
+                            | "--stable-prefix"
                     )
                 });
             let raw_json = match arg_value(&args, "--json") {
@@ -101,12 +308,13 @@ fn main() {
                     buf
                 }
             };
-            let mut json_args: serde_json::Value = serde_json::from_str(&raw_json).unwrap_or_else(|e| {
-                eprintln!("invalid JSON: {e}");
-                process::exit(1);
-            });
+            let mut json_args: serde_json::Value =
+                serde_json::from_str(&raw_json).unwrap_or_else(|e| {
+                    eprintln!("invalid JSON: {e}");
+                    process::exit(1);
+                });
             if let Some(obj) = json_args.as_object_mut() {
-                if args[1] == "compile" {
+                if cmd == "compile" {
                     if let Some(p) = arg_value(&args, "--profile") {
                         obj.insert("profile".to_string(), serde_json::Value::String(p));
                     }
@@ -119,18 +327,27 @@ fn main() {
                     if let Some(q) = arg_value(&args, "--query") {
                         obj.insert("query".to_string(), serde_json::Value::String(q));
                     }
-                    if let Some(mpt) = arg_value(&args, "--max-per-tag").and_then(|s| s.parse::<usize>().ok()) {
+                    if let Some(mpt) =
+                        arg_value(&args, "--max-per-tag").and_then(|s| s.parse::<usize>().ok())
+                    {
                         obj.insert("max_per_tag".to_string(), serde_json::json!(mpt));
                     }
-                    if args.iter().any(|a| a == "--no-1hop") {
+                    if has_flag(&args, "--no-1hop") {
                         obj.insert("include_1hop".to_string(), serde_json::Value::Bool(false));
                     }
-                    if args.iter().any(|a| a == "--stable-prefix") {
-                        obj.insert("stable_prefix_sort".to_string(), serde_json::Value::Bool(true));
+                    if has_flag(&args, "--stable-prefix") {
+                        obj.insert(
+                            "stable_prefix_sort".to_string(),
+                            serde_json::Value::Bool(true),
+                        );
                     }
-                } else if args[1] == "commit" {
-                    if let Some(ct) = arg_value(&args, "--compact-text").filter(|s| !s.trim().is_empty()) {
-                        if let Some(nodes) = obj.get_mut("upsert_nodes").and_then(|v| v.as_array_mut()) {
+                } else if cmd == "commit" {
+                    if let Some(ct) =
+                        arg_value(&args, "--compact-text").filter(|s| !s.trim().is_empty())
+                    {
+                        if let Some(nodes) =
+                            obj.get_mut("upsert_nodes").and_then(|v| v.as_array_mut())
+                        {
                             if nodes.len() > 1 {
                                 eprintln!(
                                     "--compact-text applies a single summary and cannot be used with multi-node batch commits (got {} nodes). Set per-node \"metadata.compact_text\" inside the payload JSON instead.",
@@ -151,7 +368,80 @@ fn main() {
                         }
                     }
                 }
+
+                if cmd == "commit" || cmd == "compile" {
+                    if let Some(aid) = &actor_id_arg {
+                        obj.entry("actor_id".to_string())
+                            .or_insert_with(|| serde_json::Value::String(aid.clone()));
+                    }
+                    if let Some(atype) = &actor_type_arg {
+                        let parsed = ActorType::from_str(atype).unwrap_or(ActorType::Unknown);
+                        obj.entry("actor_type".to_string())
+                            .or_insert_with(|| serde_json::Value::String(parsed.as_str().into()));
+                    }
+                    if let Some(sid) = &session_id_arg {
+                        obj.entry("session_id".to_string())
+                            .or_insert_with(|| serde_json::Value::String(sid.clone()));
+                    }
+                }
             }
+
+            if let Some(ep) = &endpoint {
+                if cmd == "commit" || cmd == "compile" {
+                    let route = if cmd == "commit" {
+                        "/v1/commit"
+                    } else {
+                        "/v1/compile"
+                    };
+                    match http_proxy_post(
+                        ep,
+                        route,
+                        api_key.as_deref(),
+                        actor_id_arg.as_deref(),
+                        actor_type_arg.as_deref(),
+                        session_id_arg.as_deref(),
+                        &json_args,
+                    ) {
+                        Ok(out) => {
+                            println!("{out}");
+                            return;
+                        }
+                        Err(e) => {
+                            eprintln!("{cmd} remote error: {e}");
+                            process::exit(1);
+                        }
+                    }
+                }
+            }
+
+            if cmd == "commit" {
+                let has_actor = json_args
+                    .get("actor_id")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .is_some();
+                if !has_actor {
+                    if has_flag(&args, "--require-actor-id") {
+                        eprintln!(
+                            "actor_id is required when --require-actor-id is set (pass --actor-id, body.actor_id, or YOONDB_ACTOR_ID)"
+                        );
+                        process::exit(1);
+                    }
+                    if let Some(obj) = json_args.as_object_mut() {
+                        obj.insert(
+                            "actor_id".to_string(),
+                            serde_json::Value::String("cli:local".to_string()),
+                        );
+                    }
+                }
+            }
+
+            if let Err(e) = check_not_served(&db_path) {
+                eprintln!("{e}");
+                process::exit(1);
+            }
+
             let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
                 (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
                 _ => None,
