@@ -91,7 +91,7 @@ jobs:
 
           matrix = [
               {"os": "windows-latest", "target": "x86_64-pc-windows-msvc", "cargo_target_dir": "x86_64-pc-windows-msvc", "asset_name": "windows-x86_64", "cli_bin": "yoondb.exe", "ffi_lib": "yoondb_ffi.dll", "archive": "zip", "cross": False, "zigbuild": False, "dual_macos": False},
-              {"os": "macos-14", "target": "aarch64-apple-darwin", "cargo_target_dir": "aarch64-apple-darwin", "asset_name": "macos-universal-builder", "cli_bin": "yoondb", "ffi_lib": "libyoondb_ffi.dylib", "archive": "tar.gz", "cross": False, "zigbuild": False, "dual_macos": True},
+              {"os": "macos-15", "target": "aarch64-apple-darwin", "cargo_target_dir": "aarch64-apple-darwin", "asset_name": "macos-universal-builder", "cli_bin": "yoondb", "ffi_lib": "libyoondb_ffi.dylib", "archive": "tar.gz", "cross": False, "zigbuild": False, "dual_macos": True},
               {"os": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu.2.28", "cargo_target_dir": "x86_64-unknown-linux-gnu", "asset_name": "linux-x86_64-gnu", "cli_bin": "yoondb", "ffi_lib": "libyoondb_ffi.so", "archive": "tar.gz", "cross": False, "zigbuild": True, "dual_macos": False},
           ]
           if skip_mac == "true":
