@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yoondb"
-version = "0.4.0"
+version = "0.5.0"
 description = "Single-file embedded Rust knowledge graph DBMS & deterministic context compiler"
 readme = "README.md"
 license = { text = "MIT" }

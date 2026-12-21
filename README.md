@@ -1,6 +1,6 @@
-# YoonDB (`v0.4.0`)
+# YoonDB (`v0.5.0`)
 
-Single-file embedded Rust knowledge-graph DBMS & deterministic context compiler for AI agents and local LLMs.
+Single-file embedded Rust knowledge-graph DBMS, deterministic context compiler, multi-client local server, and zero-build **YoonDB Studio** web UI for AI agents, teams, and local LLMs.
 
 ---
 
@@ -9,16 +9,21 @@ Single-file embedded Rust knowledge-graph DBMS & deterministic context compiler 
 - **Crash-Safe Single File:** Dual 4KB CRC32C superblocks, append-only WAL, 2-barrier `fsync`, and automatic torn-write recovery.
 - **Git-Style CoW DAG:** Atomic node/edge commits (`decision`, `fact`, `constraint`, `antipattern`, `exemplar`), branching, time-travel (`as_of`), and diff capsules.
 - **Hybrid Search & Offline Fallback:** Code-identifier + multilingual 2-gram BM25 fused with L2-normalized `f16` vectors (RRF); falls back seamlessly to BM25 when embedding endpoints are offline.
-- **4-Section Context Compiler (`ydb_compile_context`):** Prunes `superseded_by` rules, expands 1-hop `depends_on`/`derived_from` prerequisites, and packs within `max_tokens` into `[MUST OBEY]`, `[AVOID]`, `[REFERENCE EXAMPLES]`, and `[CONTEXT]`.
-- **Multi-Interface:** Native MCP stdio server, CLI (`--json -`), C-ABI shared library, `.NET 8/9/10` Native AOT, Python `ctypes` SDK, npm (`npx`), and Homebrew.
+- **Deterministic Context Compiler (`ydb_compile_context`):** Prunes `superseded_by` rules, expands optional 1-hop `depends_on`/`derived_from` prerequisites, and packs within `max_tokens` across `compact` (`en_dense` default), `small_llm`, and `agent` profiles (`dense`, `markdown`, `xml`).
+- **Multi-Client Server & Actor Audit:** `yoondb serve` exposes REST, Streamable HTTP MCP (with per-session `Mcp-Session-Id` isolation), and the embedded **YoonDB Studio** UI on a single port with `actor_id` attribution and Append-Only `.audit.jsonl` logs.
 
 ---
 
-## 5-Second One-Command Install (`v0.4.0`)
+## 5-Second One-Command Install (`v0.5.0`)
+
+Supported platforms: **Windows (`x86_64`)**, **Linux (`x86_64`, `glibc 2.28+`)**, and **macOS (`arm64` / `x86_64`)**.
 
 ```bash
 # npm / npx (Node.js 22+)
-npx -y yoondb mcp --db ./memory.ydb
+# Platform packages: @yoondb/cli-win32-x64, @yoondb/cli-linux-x64-gnu,
+#                    @yoondb/cli-darwin-arm64, @yoondb/cli-darwin-x64
+npx -y yoondb --version
+npx -y yoondb serve --db ./memory.ydb
 
 # PyPI / uvx (Python 3.9+, includes CLI + ctypes FFI)
 pip install yoondb
@@ -27,29 +32,8 @@ uvx yoondb --version
 # .NET 8 / 9 / 10 (NuGet Multi-RID + Native AOT)
 dotnet add package YoonDb
 
-# Homebrew (coming in v0.4.1)
+# Homebrew (macOS / Linux x86_64)
 brew install JungHyunY/tap/yoondb
-```
-
-## Supported Platforms
-
-> **Note (`v0.4.0`):** Prebuilt binaries and registry packages for **Windows (`x86_64`)** and **Linux (`x86_64`, `glibc 2.28+`)** are available now.
-> **macOS (`arm64` / `x86_64`) prebuilt packages and Homebrew (`brew install JungHyunY/tap/yoondb`) are planned for `v0.4.1`** due to temporary GitHub-hosted macOS runner availability issues during the `v0.4.0` release.
-
-| Platform | Arch / Runtime | `v0.4.0` Status | Distribution Channels |
-| :--- | :--- | :--- | :--- |
-| **Windows** | `x86_64` | Supported | GitHub Release, npm (`yoondb`), PyPI (`win_amd64`), NuGet (`YoonDb` `win-x64`) |
-| **Linux** | `x86_64` (`glibc 2.28+`) | Supported | GitHub Release, npm (`yoondb`), PyPI (`manylinux_2_28_x86_64`), NuGet (`YoonDb` `linux-x64`) |
-| **macOS** | `arm64`, `x86_64` | Coming in `v0.4.1` | Source build via Cargo until `v0.4.1` |
-| **Homebrew** | macOS / Linux tap | Coming in `v0.4.1` | Deferred alongside macOS binaries |
-
-**Using macOS today?** Prebuilt `darwin-*` packages and wheels are not included in `v0.4.0` yet, so `npx yoondb`, `uvx yoondb`, NuGet native loading, and `brew install` will wait until `v0.4.1`. You can build the CLI from source right now:
-
-```bash
-git clone --branch v0.4.0 https://github.com/JungHyunY/yoondb.git
-cd yoondb
-cargo build --release -p yoondb-cli
-./target/release/yoondb --version
 ```
 
 ### Build from Source
@@ -61,7 +45,64 @@ cargo build --release -p yoondb-cli -p yoondb-ffi
 
 ---
 
-## MCP Client Configuration
+## Multi-Client Server & YoonDB Studio (`yoondb serve`)
+
+Start one local server to share a single `.ydb` file safely across CLI, SDKs, MCP clients, n8n workflows, and non-technical teammates:
+
+```bash
+yoondb serve --db my-rules.ydb
+# or via npx:
+npx -y yoondb serve --db my-rules.ydb
+```
+
+On the default loopback address (`http://127.0.0.1:4100`), a single port exposes three interfaces:
+
+- **`GET /` — YoonDB Studio (Embedded Web UI):** Zero-build, offline-capable single-file HTML/CSS/JS UI embedded directly in the binary. Features `EN / KO` language toggle, 4 rule card types (`R:`, `X:`, `E:`, `C:`), search/filtering, live `compact` / `markdown` / `xml` compiler preview with 1-click copy, and an agent/model audit timeline. Pass `--no-ui` to disable `GET /`.
+- **HTTP REST API + Remote CLI (`--endpoint`):** `GET /health`, `POST /v1/commit`, `POST /v1/compile`, `GET /v1/nodes`, and `GET /v1/audit`. Use `--endpoint http://127.0.0.1:4100` from `yoondb commit`, `yoondb compile`, or `yoondb audit` to proxy through the running server.
+- **Streamable HTTP MCP (`POST /mcp`, `DELETE /mcp`):** Reuses the full MCP toolset (`ydb_commit`, `ydb_commit_node`, `ydb_compile_context`, `ydb_query_hybrid`, `ydb_branch`, `ydb_diff_capsule`) with per-session `Mcp-Session-Id` isolation so concurrent clients never overwrite each other's `clientInfo`.
+
+**Security defaults:**
+- Acquires an OS exclusive lock (`<db>.lock`) so only one server owns a `.ydb` file at a time; direct CLI commands detect the lock and guide callers to `--endpoint`.
+- Refuses non-loopback binds (e.g., `0.0.0.0`) unless `--api-key` (or `YOONDB_API_KEY`) is provided; verifies `Authorization: Bearer <key>` in constant time.
+- Strict CSP (`default-src 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, strict `application/json` validation on write endpoints, and no wildcard CORS headers.
+
+---
+
+## Actor ID Attribution & Audit Logging
+
+Every write (`commit`) records who created or updated a rule in both **node metadata** (`actor_id`, `actor_type`, `committed_at`, optional `session_id`) and an **Append-Only JSONL audit log** (`<db>.audit.jsonl`).
+
+Resolution priority for `actor_id`:
+1. Request JSON body / MCP tool argument `actor_id` (CLI `--actor-id`)
+2. HTTP header `X-YoonDB-Actor-Id` (with optional `X-YoonDB-Actor-Type`, `X-YoonDB-Session-Id`)
+3. MCP `initialize` `clientInfo` (`<name>/<version>`) bound to the caller's `Mcp-Session-Id` (then `YOONDB_ACTOR_ID` env fallback; server writes without an actor are rejected unless `--allow-anonymous-writes` is set)
+
+```bash
+# Inspect who wrote or compiled what
+yoondb audit --db my-rules.ydb
+yoondb audit --db my-rules.ydb --actor-id claude-code:sonnet-4 --limit 20
+```
+
+---
+
+## Compact Profile (`en_dense` Default)
+
+Use `--profile compact` (defaulting to `--format dense`) for ultra-low-latency local LLMs (`300`-token budget, `40`-token per-node cap, `R:`/`X:`/`E:`/`C:` sections, `stable_prefix_sort`, and anti-oversteering `max_per_tag`):
+
+```bash
+yoondb compile --db ./memory.ydb --profile compact --format dense --project my-app --query "cache rule"
+# Output:
+# R:
+# - Store timestamps as UTC ISO-8601 only.
+# X:
+# - Avoid marking cache read as write.
+# E:
+# - `SELECT id FROM cache_tbl` => {"tier":"read_only","is_db_write":false}
+```
+
+---
+
+## MCP Client Configuration (Stdio)
 
 ```json
 {
@@ -81,35 +122,25 @@ cargo build --release -p yoondb-cli -p yoondb-ffi
 
 ---
 
-### Compact Profile (`en_dense` Default)
-
-Use `--profile compact` (defaulting to `--format dense`) for ultra-low-latency local LLMs (`300`-token budget, `40`-token per-node cap, `R:`/`X:`/`E:`/`C:` sections, `stable_prefix_sort`, and anti-oversteering `max_per_tag`):
-
-```bash
-yoondb compile --db ./memory.ydb --profile compact --format dense --project my-app --query "cache rule"
-# Output:
-# R:
-# - Store timestamps as UTC ISO-8601 only.
-# X:
-# - Avoid marking cache read as write.
-# E:
-# - `SELECT id FROM cache_tbl` => {"tier":"read_only","is_db_write":false}
-```
-
----
-
 ## Local Small-LLM A/B Benchmark
 
-12-case static code classification benchmark (`temperature: 0.15`, `seed: 42`, no JSON grammar enforcement):
+12-case static code classification benchmark (`temperature: 0.15`, `seed: 42`, no JSON grammar enforcement; core `compile_ms` measured at **~1.1–1.2 ms**):
 
-| Model & Mode | Prompt | Total Eval | Est Think | Avg Latency | FPR | Accuracy | Raw JSON |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `gemma4:latest` (`think=default`) | Flat Prompt | 380.8 | 319.5 | 11.94 s | 12.5% | 91.7% | 0.0% |
-| `gemma4:latest` (`think=default`) | **YoonDB (`en_dense`)** | **28.1** | **0.0** | **1.74 s (6.9x)** | **0.0%** | **100.0%** | **100.0%** |
-| `gemma4:31b` (`think=off`) | Flat Prompt | 73.2 | 0.0 | 13.04 s | 0.0% | 100.0% | 0.0% |
-| `gemma4:31b` (`think=off`) | **YoonDB (`en_dense`)** | **29.5** | **0.0** | **10.40 s (-20.3%)** | **0.0%** | **100.0%** | **100.0%** |
-| `gpt-oss:20b` (`think=medium`) | Flat Prompt | 228.2 | 175.6 | 6.84 s | 0.0% | 100.0% | 0.0% |
-| `gpt-oss:20b` (`think=medium`) | **YoonDB (`small_llm`)** | **134.0** | **108.6 (-38.2%)** | **4.89 s** | **0.0%** | **100.0%** | **100.0%** |
+| Model & Mode | Profile | Total Eval (Est Think) | Net LLM (ms) | Strict JSON | FPR | Accuracy |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `gemma4:latest` (`off`) | Flat Prompt | 65.4 (0.0) | 2,517.4 | 0.0% | 0.0% | 100.0% |
+| `gemma4:latest` (`off`) | **YoonDB (`compact`, legacy fallback)** | **27.2 (0.0)** | **1,749.0** | **100.0%** | **0.0%** | **100.0%** |
+| `gemma4:latest` (`default`) | Flat Prompt | 380.8 (319.5) | 11,936.9 | 0.0% | 12.5% | 91.7% |
+| `gemma4:latest` (`default`) | **YoonDB (`compact`, `en_dense`)** | **28.5 (0.0)** | **1,773.6** | **100.0%** | **0.0%** | **83.3%*** |
+| `gpt-oss:20b` (`low`) | `small_llm` | 61.1 (28.0) | 2,810.9 | 100.0% | 0.0% | 91.7% |
+| `gpt-oss:20b` (`low`) | **YoonDB (`compact`, `en_dense`)** | **72.3 (47.7)** | **2,698.0** | **100.0%** | **0.0%** | **100.0%** |
+| `gpt-oss:20b` (`medium`) | Flat Prompt | 228.2 (175.6) | 6,836.9 | 0.0% | 0.0% | 100.0% |
+| `gpt-oss:20b` (`medium`) | **YoonDB (`compact`, `en_dense`)** | **192.4 (169.2)** | **6,119.1** | **100.0%** | **0.0%** | **100.0%** |
+| `gemma4:31b` (`off`) | Flat Prompt | 73.2 (0.0) | 13,044.4 | 0.0% | 0.0% | 100.0% |
+| `gemma4:31b` (`off`) | `small_llm` | 30.2 (0.0) | 13,980.3 | 100.0% | 0.0% | 100.0% |
+| `gemma4:31b` (`off`) | **YoonDB (`compact`, `en_dense`)** | **25.1 (0.0)** | **9,789.5 (-25.0%)** | **100.0%** | **0.0%** | **100.0%** |
+
+*\*On the 8B `compact` (`en_dense`) run, 2 cases echoed the test prompt's pipe-delimited enum literal verbatim while keeping `is_db_write` accurate (`0.0%` FPR). The `compact` legacy-fallback run scored `100.0%`.*
 
 ---
 

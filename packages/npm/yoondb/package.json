@@ -1,6 +1,6 @@
 {
   "name": "yoondb",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Single-file embedded Rust knowledge graph DBMS & deterministic context compiler",
   "license": "MIT",
   "repository": {
@@ -24,9 +24,9 @@
     }
   },
   "optionalDependencies": {
-    "@yoondb/cli-win32-x64": "0.4.0",
-    "@yoondb/cli-darwin-arm64": "0.4.0",
-    "@yoondb/cli-darwin-x64": "0.4.0",
-    "@yoondb/cli-linux-x64-gnu": "0.4.0"
+    "@yoondb/cli-win32-x64": "0.5.0",
+    "@yoondb/cli-darwin-arm64": "0.5.0",
+    "@yoondb/cli-darwin-x64": "0.5.0",
+    "@yoondb/cli-linux-x64-gnu": "0.5.0"
   }
 }
