@@ -47,6 +47,12 @@ pub enum YoonError {
     #[error("invalid vector patch payload: {0}")]
     InvalidVectorPatch(&'static str),
 
+    #[error("database handle is read-only")]
+    ReadOnly,
+
+    #[error("compaction verification failed: {0}")]
+    CompactionVerifyFailed(String),
+
     #[error("invalid query: {0}")]
     InvalidQuery(String),
 }

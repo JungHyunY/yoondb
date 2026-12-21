@@ -20,7 +20,7 @@ pub use compiler::{
     compile_context_from_state, estimate_tokens, fnv1a_64_hex, CompileFormat, CompileProfile,
     CompileRequest, CompileStats, CompiledContext, DEFAULT_COMPACT_FORMAT,
 };
-pub use engine::{format_node_for_embedding, YoonDb};
+pub use engine::{format_node_for_embedding, CompactOptions, CompactReport, YoonDb};
 pub use error::{Result, YoonError};
 pub use frame::{FrameHeader, FrameRecord, FrameType};
 pub use model::{
@@ -28,6 +28,6 @@ pub use model::{
     NodeType, Snapshot, SnapshotDiff, TxMutation,
 };
 pub use search::{tokenize, QueryFilter, QueryIr, SearchHit};
-pub use store::{CommitReceipt, YoonStore};
-pub use superblock::{Superblock, DATA_START_OFFSET, SUPERBLOCK_SIZE};
+pub use store::{CommitReceipt, CompactFrame, YoonStore};
+pub use superblock::{Superblock, DATA_START_OFFSET, SB_FLAG_RETIRED, SUPERBLOCK_SIZE};
 pub use vector::{dot_f32_f16, normalize_f32, normalize_to_f16, VectorPatch};
