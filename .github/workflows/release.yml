@@ -557,11 +557,39 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
+      - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
-          registry-url: "https://registry.npmjs.org"
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "node=$(node -v)"
+          echo "npm=$(npm -v)"
+          check_npm() {
+            node -e '
+              const [maj, min, pat] = require("child_process").execSync("npm -v", { encoding: "utf8" }).trim().split(".").map(Number);
+              const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+              process.exit(ok ? 0 : 1);
+            '
+          }
+          if ! check_npm; then
+            echo "Upgrading npm to latest for OIDC Trusted Publishing support..."
+            npm install -g npm@latest
+            echo "npm_after_upgrade=$(npm -v)"
+            if ! check_npm; then
+              echo "::error::npm version $(npm -v) is below required 11.5.1"
+              exit 1
+            fi
+          fi
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          if npm config list | grep -q '_authToken'; then
+            echo "::error::Unexpected _authToken found in npm config before OIDC publish"
+            exit 1
+          fi
+          echo "Verified keyless npm config (no _authToken)."
 
       - name: Download raw binaries
         uses: actions/download-artifact@v4
@@ -621,15 +649,32 @@ jobs:
             });
           '
 
-      - name: Publish npm packages
-        if: needs.resolve-version.outputs.is_dry_run == 'false'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Dry-run npm publish (keyless)
+        if: needs.resolve-version.outputs.is_dry_run == 'true'
         shell: bash
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::warning::NPM_TOKEN not set, skipping npm publish"
-            exit 0
+          set -euo pipefail
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          if npm config list | grep -q '_authToken'; then
+            echo "::error::Unexpected _authToken found in npm config"
+            exit 1
+          fi
+          for pkg in dist/npm/yoondb-cli-*.tgz; do
+            npm publish "$pkg" --dry-run --access public --registry https://registry.npmjs.org
+          done
+          ROOT_TGZ=$(ls dist/npm/yoondb-[0-9]*.tgz | head -n 1)
+          npm publish "$ROOT_TGZ" --dry-run --access public --registry https://registry.npmjs.org
+          echo "Dry-run publish skipped actual upload (dry_run=true)."
+
+      - name: Publish npm packages (OIDC Trusted Publishing)
+        if: needs.resolve-version.outputs.is_dry_run == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          if npm config list | grep -q '_authToken'; then
+            echo "::error::Unexpected _authToken found in npm config before OIDC publish"
+            exit 1
           fi
           publish_if_missing() {
             local tgz="$1"
@@ -639,7 +684,7 @@ jobs:
               echo "Already published: $spec, skipping."
               return 0
             fi
-            npm publish "$tgz" --access public --provenance
+            npm publish "$tgz" --access public --provenance --registry https://registry.npmjs.org
           }
           for pkg in dist/npm/yoondb-cli-*.tgz; do
             publish_if_missing "$pkg"
