@@ -10,7 +10,7 @@ use crate::model::{
     CommitOp, CommitRecord, Edge, EmbedStatus, Node, NodeModification, Snapshot, SnapshotDiff,
     TxMutation,
 };
-use crate::search::{execute_query, QueryIr, SearchHit};
+use crate::search::{execute_query_with, LexCache, QueryIr, SearchHit};
 use crate::store::{CommitReceipt, YoonStore};
 use crate::vector::VectorPatch;
 
@@ -26,6 +26,7 @@ pub struct YoonDb {
     vectors: HashMap<(u64, String), Vec<f16>>, // (node_lsn, model_id) -> L2-normalized f16
     commits: HashMap<u64, CommitRecord>,
     branches: BTreeMap<String, u64>,
+    lex_cache: LexCache,
 }
 
 impl YoonDb {
@@ -82,6 +83,7 @@ impl YoonDb {
             vectors,
             commits,
             branches,
+            lex_cache: LexCache::default(),
         })
     }
 
@@ -293,10 +295,15 @@ impl YoonDb {
                 .nodes_by_lsn
                 .get(&lsn)
                 .ok_or(YoonError::MissingFrameLsn(lsn))?;
-            candidates.push((lsn, node.clone()));
+            candidates.push((lsn, node));
         }
 
-        Ok(execute_query(candidates, &self.vectors, ir))
+        Ok(execute_query_with(
+            candidates,
+            &self.vectors,
+            ir,
+            Some(&self.lex_cache),
+        ))
     }
 
     /// 결정론적 토큰 예산 기반 4-섹션 컨텍스트 컴파일러 (v0.2)
@@ -339,13 +346,14 @@ impl YoonDb {
         };
 
         let state = self.resolve_lsn_state(target_commit)?;
-        crate::compiler::compile_context_from_state(
+        crate::compiler::compile_context_from_state_cached(
             &self.nodes_by_lsn,
             &self.edges_by_lsn,
             &state.nodes,
             &state.edges,
             &self.vectors,
             req,
+            Some(&self.lex_cache),
         )
     }
 

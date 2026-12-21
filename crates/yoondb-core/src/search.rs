@@ -1,4 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::{Arc, RwLock};
 
 use half::f16;
 use serde::{Deserialize, Serialize};
@@ -176,16 +177,114 @@ fn matches_filter(node: &Node, filter: &QueryFilter) -> bool {
     true
 }
 
+/// 노드 한 버전(LSN)의 BM25 통계. 노드 본문은 LSN 단위로 불변이므로 재사용 가능하다.
+#[derive(Debug)]
+pub struct LexDoc {
+    tf: HashMap<String, f32>,
+    len: f32,
+}
+
+/// LSN -> 토큰 통계 캐시. 장기 실행 프로세스(serve, FFI 핸들)에서 반복 토크나이즈를 제거한다.
+#[derive(Debug, Default)]
+pub struct LexCache {
+    docs: RwLock<HashMap<u64, Arc<LexDoc>>>,
+}
+
+impl LexCache {
+    pub fn len(&self) -> usize {
+        self.docs.read().map(|d| d.len()).unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn get_or_build(&self, lsn: u64, node: &Node) -> Arc<LexDoc> {
+        if let Ok(docs) = self.docs.read() {
+            if let Some(doc) = docs.get(&lsn) {
+                return Arc::clone(doc);
+            }
+        }
+        let mut tf: HashMap<String, f32> = HashMap::new();
+        let mut len = 0.0f32;
+        for_each_weighted_token(node, |token, weight| {
+            *tf.entry(token).or_insert(0.0) += weight;
+            len += weight;
+        });
+        let built = Arc::new(LexDoc { tf, len });
+        if let Ok(mut docs) = self.docs.write() {
+            docs.insert(lsn, Arc::clone(&built));
+        }
+        built
+    }
+}
+
+/// 제목/태그 가중치 2, 본문 가중치 1로 토큰을 순회한다.
+fn for_each_weighted_token(node: &Node, mut visit: impl FnMut(String, f32)) {
+    for t in tokenize(&node.title) {
+        visit(t, 2.0);
+    }
+    for tag in &node.tags {
+        for t in tokenize(tag) {
+            visit(t, 2.0);
+        }
+    }
+    for t in tokenize(&node.content) {
+        visit(t, 1.0);
+    }
+}
+
+/// 질의어별 TF 벡터와 문서 길이. 캐시가 있으면 조회, 없으면 질의어만 세어 할당을 줄인다.
+fn query_term_stats(
+    lsn: u64,
+    node: &Node,
+    q_index: &HashMap<&str, usize>,
+    cache: Option<&LexCache>,
+) -> (Vec<f32>, f32) {
+    let mut tfs = vec![0.0f32; q_index.len()];
+    match cache {
+        Some(cache) => {
+            let doc = cache.get_or_build(lsn, node);
+            for (term, &slot) in q_index {
+                if let Some(&tf) = doc.tf.get(*term) {
+                    tfs[slot] = tf;
+                }
+            }
+            (tfs, doc.len)
+        }
+        None => {
+            let mut len = 0.0f32;
+            for_each_weighted_token(node, |token, weight| {
+                if let Some(&slot) = q_index.get(token.as_str()) {
+                    tfs[slot] += weight;
+                }
+                len += weight;
+            });
+            (tfs, len)
+        }
+    }
+}
+
 pub fn execute_query(
     candidates: Vec<(u64, Node)>,
     vectors: &HashMap<(u64, String), Vec<f16>>,
     ir: &QueryIr,
 ) -> Vec<SearchHit> {
+    execute_query_with(candidates.iter().map(|(lsn, node)| (*lsn, node)), vectors, ir, None)
+}
+
+/// 후보 노드를 복제하지 않고 참조로 받아 검색한다. `cache`가 있으면 LSN별 토큰 통계를 재사용한다.
+pub fn execute_query_with<'a>(
+    candidates: impl IntoIterator<Item = (u64, &'a Node)>,
+    vectors: &HashMap<(u64, String), Vec<f16>>,
+    ir: &QueryIr,
+    cache: Option<&LexCache>,
+) -> Vec<SearchHit> {
     if ir.limit == 0 {
         return Vec::new();
     }
 
-    let filtered: Vec<(u64, Node)> = candidates
+    let filtered: Vec<(u64, &Node)> = candidates
         .into_iter()
         .filter(|(_, node)| matches_filter(node, &ir.filter))
         .collect();
@@ -215,7 +314,7 @@ pub fn execute_query(
             .into_iter()
             .take(ir.limit)
             .map(|(_, node)| SearchHit {
-                node,
+                node: node.clone(),
                 score: 1.0,
                 lexical_score: None,
                 semantic_score: None,
@@ -230,52 +329,44 @@ pub fn execute_query(
     let mut lex_ranks: HashMap<usize, usize> = HashMap::new();
 
     if let Some(ref query_str) = ir.lexical {
+        // 정렬된 질의어 순서로 합산해 부동소수점 결과를 실행마다 동일하게 고정한다.
         let q_terms: Vec<String> = tokenize(query_str)
             .into_iter()
-            .collect::<HashSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
 
         if !q_terms.is_empty() {
+            let q_index: HashMap<&str, usize> = q_terms
+                .iter()
+                .enumerate()
+                .map(|(slot, term)| (term.as_str(), slot))
+                .collect();
+
             let n_docs = filtered.len() as f32;
-            let mut doc_tfs: Vec<(HashMap<String, f32>, f32)> = Vec::with_capacity(filtered.len());
-            let mut df: HashMap<String, usize> = HashMap::new();
+            let mut doc_stats: Vec<(Vec<f32>, f32)> = Vec::with_capacity(filtered.len());
+            let mut df = vec![0usize; q_terms.len()];
             let mut total_len = 0.0f32;
 
-            for (_, node) in &filtered {
-                let mut tf: HashMap<String, f32> = HashMap::new();
-                let mut len = 0.0f32;
-
-                for t in tokenize(&node.title) {
-                    *tf.entry(t).or_insert(0.0) += 2.0;
-                    len += 2.0;
-                }
-                for tag in &node.tags {
-                    for t in tokenize(tag) {
-                        *tf.entry(t).or_insert(0.0) += 2.0;
-                        len += 2.0;
+            for &(lsn, node) in &filtered {
+                let (tfs, len) = query_term_stats(lsn, node, &q_index, cache);
+                for (slot, &tf) in tfs.iter().enumerate() {
+                    if tf > 0.0 {
+                        df[slot] += 1;
                     }
                 }
-                for t in tokenize(&node.content) {
-                    *tf.entry(t).or_insert(0.0) += 1.0;
-                    len += 1.0;
-                }
-
-                for term in tf.keys() {
-                    *df.entry(term.clone()).or_insert(0) += 1;
-                }
                 total_len += len;
-                doc_tfs.push((tf, len));
+                doc_stats.push((tfs, len));
             }
 
             let avgdl = (total_len / n_docs).max(1.0);
             let mut ranked: Vec<(usize, f32)> = Vec::new();
 
-            for (idx, (tf_map, doc_len)) in doc_tfs.iter().enumerate() {
+            for (idx, (tfs, doc_len)) in doc_stats.iter().enumerate() {
                 let mut score = 0.0f32;
-                for term in &q_terms {
-                    if let Some(&tf) = tf_map.get(term) {
-                        let doc_freq = *df.get(term).unwrap_or(&0) as f32;
+                for (slot, &tf) in tfs.iter().enumerate() {
+                    if tf > 0.0 {
+                        let doc_freq = df[slot] as f32;
                         let idf = (((n_docs - doc_freq + 0.5) / (doc_freq + 0.5)) + 1.0).ln();
                         let denom = tf + BM25_K1 * (1.0 - BM25_B + BM25_B * (*doc_len / avgdl));
                         score += idf * ((tf * (BM25_K1 + 1.0)) / denom);
