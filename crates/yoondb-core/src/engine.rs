@@ -332,6 +332,7 @@ impl YoonDb {
                             prefix_hash: hash,
                             compile_ms: 0.0,
                         },
+                        explain: Vec::new(),
                     });
                 }
                 self.branch_head(&req.branch)?

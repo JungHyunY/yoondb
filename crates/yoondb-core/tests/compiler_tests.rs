@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use yoondb_core::{
     estimate_tokens, CompileFormat, CompileProfile, CompileRequest, Edge, EdgeType, EmbedStatus,
-    Node, NodeStatus, NodeType, TxMutation, YoonDb,
+    ExplainDecision, ExplainReason, Node, NodeStatus, NodeType, TxMutation, YoonDb,
 };
 
 fn temp_db_path(name: &str) -> PathBuf {
@@ -816,6 +816,277 @@ fn compiler_excludes_archived_nodes_and_restores_them() {
         .unwrap();
     assert!(restored.included_ids.contains(&"c-arch".to_string()));
     assert_eq!(before.stats.prefix_hash, restored.stats.prefix_hash);
+
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[test]
+fn compile_explain_reports_included_and_excluded_reasons() {
+    let db_path = temp_db_path("explain_reasons");
+    let _ = std::fs::remove_file(&db_path);
+    let mut db = YoonDb::open(&db_path).unwrap();
+
+    db.commit(
+        "main",
+        "seed explain nodes",
+        vec![
+            TxMutation::UpsertNode(make_node_meta(
+                "r-keep",
+                NodeType::Constraint,
+                "app",
+                "Keep Rule",
+                "Always use UTC timestamps.",
+                vec!["time"],
+                json!({ "compact_text": "Use UTC timestamps.", "priority": 5, "actor_id": "user:pm" }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "r-arch",
+                NodeType::Constraint,
+                "app",
+                "Archived Rule",
+                "Legacy formatting rule.",
+                vec!["legacy"],
+                json!({ "status": "archived" }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "r-other-proj",
+                NodeType::Constraint,
+                "other",
+                "Other Project Rule",
+                "Only applies to other project.",
+                vec!["misc"],
+                json!({}),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "r-old",
+                NodeType::Constraint,
+                "app",
+                "Old Rule",
+                "Superseded old rule.",
+                vec!["time"],
+                json!({}),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "ap-1",
+                NodeType::Antipattern,
+                "app",
+                "Avoid Trap 1",
+                "Never skip input bounds checks.",
+                vec!["sec"],
+                json!({ "compact_text": "Check input bounds.", "priority": 3 }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "ap-2",
+                NodeType::Antipattern,
+                "app",
+                "Avoid Trap 2",
+                "Never skip output escaping.",
+                vec!["sec"],
+                json!({ "compact_text": "Escape outputs.", "priority": 1 }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "r-budget",
+                NodeType::Constraint,
+                "app",
+                "Huge Rule",
+                "A very long constraint text that exceeds the tiny token budget cap easily when packed after higher priority rules.",
+                vec!["long"],
+                json!({ "priority": 0 }),
+            )),
+            TxMutation::UpsertEdge(Edge {
+                id: "edge-sup-1".to_string(),
+                from_node_id: "r-old".to_string(),
+                to_node_id: "r-keep".to_string(),
+                edge_type: EdgeType::SupersededBy,
+                metadata: json!({}),
+            }),
+        ],
+    )
+    .unwrap();
+
+    let res = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("app".to_string()),
+            max_tokens: Some(45),
+            include_explain: true,
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert!(!res.explain.is_empty());
+    let find = |id: &str| res.explain.iter().find(|e| e.id == id).unwrap();
+
+    let keep = find("r-keep");
+    assert_eq!(keep.decision, ExplainDecision::Included);
+    assert_eq!(keep.reason, ExplainReason::Selected);
+    assert_eq!(keep.actor_id.as_deref(), Some("user:pm"));
+    assert!(keep.rank.is_some());
+
+    let arch = find("r-arch");
+    assert_eq!(arch.decision, ExplainDecision::Excluded);
+    assert_eq!(arch.reason, ExplainReason::Archived);
+
+    let other = find("r-other-proj");
+    assert_eq!(other.decision, ExplainDecision::Excluded);
+    assert_eq!(other.reason, ExplainReason::ProjectOrTagFiltered);
+
+    let old = find("r-old");
+    assert_eq!(old.decision, ExplainDecision::Excluded);
+    assert_eq!(old.reason, ExplainReason::Superseded);
+
+    let ap2 = find("ap-2");
+    assert_eq!(ap2.decision, ExplainDecision::Excluded);
+    assert_eq!(ap2.reason, ExplainReason::TagCapExceeded);
+
+    let budget = find("r-budget");
+    assert_eq!(budget.decision, ExplainDecision::Excluded);
+    assert!(
+        budget.reason == ExplainReason::TokenBudgetExceeded
+            || budget.reason == ExplainReason::ChannelLimitExceeded
+    );
+
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[test]
+fn compile_explain_preserves_deterministic_output_and_prefix_hash() {
+    let db_path = temp_db_path("explain_determinism");
+    let _ = std::fs::remove_file(&db_path);
+    let mut db = YoonDb::open(&db_path).unwrap();
+
+    db.commit(
+        "main",
+        "seed determinism",
+        vec![
+            TxMutation::UpsertNode(make_node_meta(
+                "r-1",
+                NodeType::Constraint,
+                "app",
+                "Rule 1",
+                "Return strict JSON with no markdown fences.",
+                vec!["json"],
+                json!({ "compact_text": "Return raw JSON only.", "priority": 4 }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "r-2",
+                NodeType::Constraint,
+                "app",
+                "Rule 2",
+                "Keep responses concise and deterministic.",
+                vec!["style"],
+                json!({ "compact_text": "Be concise.", "priority": 2 }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "ap-1",
+                NodeType::Antipattern,
+                "app",
+                "Avoid Fence",
+                "Never wrap JSON in code blocks.",
+                vec!["json"],
+                json!({ "compact_text": "No markdown fences.", "priority": 3 }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "ap-2",
+                NodeType::Antipattern,
+                "app",
+                "Avoid Filler",
+                "Never add greetings.",
+                vec!["json"],
+                json!({ "compact_text": "No greetings.", "priority": 1 }),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "r-3",
+                NodeType::Constraint,
+                "app",
+                "Rule 3 Overflow",
+                "Extra constraint that pushes past the tight budget cap so pack_bucket records a budget exclusion.",
+                vec!["overflow"],
+                json!({ "priority": 0 }),
+            )),
+        ],
+    )
+    .unwrap();
+
+    let without_explain = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("app".to_string()),
+            max_tokens: Some(40),
+            include_explain: false,
+            ..Default::default()
+        })
+        .unwrap();
+
+    let with_explain = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("app".to_string()),
+            max_tokens: Some(40),
+            include_explain: true,
+            ..Default::default()
+        })
+        .unwrap();
+
+    assert_eq!(without_explain.markdown, with_explain.markdown);
+    assert_eq!(
+        without_explain.stats.prefix_hash,
+        with_explain.stats.prefix_hash
+    );
+    assert_eq!(without_explain.included_ids, with_explain.included_ids);
+    assert_eq!(
+        without_explain.stats.compact_text_hits,
+        with_explain.stats.compact_text_hits
+    );
+    assert_eq!(
+        without_explain.stats.truncated_nodes_count,
+        with_explain.stats.truncated_nodes_count
+    );
+    assert_eq!(
+        without_explain.stats.deduped_by_tag_count,
+        with_explain.stats.deduped_by_tag_count
+    );
+    assert!(without_explain.explain.is_empty());
+    assert!(!with_explain.explain.is_empty());
+
+    let _ = std::fs::remove_file(&db_path);
+}
+
+#[test]
+fn compile_explain_omits_explain_when_false_backward_compat() {
+    let db_path = temp_db_path("explain_omitted");
+    let _ = std::fs::remove_file(&db_path);
+    let mut db = YoonDb::open(&db_path).unwrap();
+
+    db.commit(
+        "main",
+        "seed compat",
+        vec![TxMutation::UpsertNode(make_node_meta(
+            "r-1",
+            NodeType::Constraint,
+            "app",
+            "Rule 1",
+            "Always log actor_id on writes.",
+            vec!["audit"],
+            json!({}),
+        ))],
+    )
+    .unwrap();
+
+    let req: CompileRequest = serde_json::from_value(json!({
+        "profile": "compact",
+        "project": "app"
+    }))
+    .unwrap();
+    assert!(!req.include_explain);
+
+    let res = db.compile_context(&req).unwrap();
+    assert!(res.explain.is_empty());
+    let serialized = serde_json::to_value(&res).unwrap();
+    assert!(
+        serialized.get("explain").is_none(),
+        "explain key must be omitted when include_explain is false"
+    );
 
     let _ = std::fs::remove_file(&db_path);
 }

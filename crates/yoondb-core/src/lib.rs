@@ -19,7 +19,8 @@ pub use audit::{
 pub use capsule::{render_diff_capsule, render_snapshot_capsule};
 pub use compiler::{
     compile_context_from_state, estimate_tokens, fnv1a_64_hex, CompileFormat, CompileProfile,
-    CompileRequest, CompileStats, CompiledContext, DEFAULT_COMPACT_FORMAT,
+    CompileRequest, CompileStats, CompiledContext, ExplainDecision, ExplainEntry, ExplainReason,
+    DEFAULT_COMPACT_FORMAT,
 };
 pub use engine::{format_node_for_embedding, YoonDb};
 pub use error::{Result, YoonError};

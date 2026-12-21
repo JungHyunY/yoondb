@@ -137,6 +137,8 @@ pub struct CompileRequest {
     pub prefer_compact_text: Option<bool>,
     #[serde(default)]
     pub rrf_k: Option<f32>,
+    #[serde(default)]
+    pub include_explain: bool,
 }
 
 fn default_branch() -> String {
@@ -172,6 +174,7 @@ impl Default for CompileRequest {
             max_node_tokens: None,
             prefer_compact_text: None,
             rrf_k: None,
+            include_explain: false,
         }
     }
 }
@@ -186,6 +189,44 @@ pub struct CompileStats {
     pub compile_ms: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExplainDecision {
+    Included,
+    Excluded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExplainReason {
+    Selected,
+    Archived,
+    Superseded,
+    ProjectOrTagFiltered,
+    TagCapExceeded,
+    ChannelLimitExceeded,
+    TokenBudgetExceeded,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExplainEntry {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    pub decision: ExplainDecision,
+    pub reason: ExplainReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub priority: i64,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub estimated_tokens: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompiledContext {
     pub markdown: String,
@@ -196,6 +237,8 @@ pub struct CompiledContext {
     pub graph_expanded_count: usize,
     pub degraded_offline: bool,
     pub stats: CompileStats,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explain: Vec<ExplainEntry>,
 }
 
 /// Zero-dependency conservative token estimator for mixed Korean/English/code text.
@@ -258,10 +301,13 @@ pub fn compile_context_from_state(
 
     // Stage 1: Snapshot (Active only) & Supersession Pruning
     let mut active_nodes: HashMap<String, (u64, Node)> = HashMap::new();
+    let mut archived_nodes: Vec<Node> = Vec::new();
     for (id, &lsn) in state_nodes {
         if let Some(node) = nodes_by_lsn.get(&lsn) {
             if node.status == NodeStatus::Active && !crate::audit::is_node_archived(&node.metadata) {
                 active_nodes.insert(id.clone(), (lsn, node.clone()));
+            } else if req.include_explain {
+                archived_nodes.push(node.clone());
             }
         }
     }
@@ -283,8 +329,13 @@ pub fn compile_context_from_state(
         }
     }
     let pruned_superseded_count = superseded_ids.len();
+    let mut superseded_nodes: Vec<Node> = Vec::new();
     for id in &superseded_ids {
-        active_nodes.remove(id);
+        if let Some((_, removed)) = active_nodes.remove(id) {
+            if req.include_explain {
+                superseded_nodes.push(removed);
+            }
+        }
     }
 
     // Stage 2: 3-Channel Candidate Collection
@@ -334,6 +385,7 @@ pub fn compile_context_from_state(
     };
 
     let mut antipatterns = Vec::new();
+    let mut tag_capped_reasons: HashMap<String, String> = HashMap::new();
     if let Some(tag_cap) = max_per_tag {
         let mut tag_counts: HashMap<String, usize> = HashMap::new();
         for node in raw_antipatterns {
@@ -345,6 +397,12 @@ pub fn compile_context_from_state(
             let count = tag_counts.entry(primary_tag.to_string()).or_insert(0);
             if *count >= tag_cap {
                 stats.deduped_by_tag_count += 1;
+                if req.include_explain {
+                    tag_capped_reasons.insert(
+                        node.id.clone(),
+                        format!("tag '{primary_tag}' reached cap {tag_cap}/{tag_cap}"),
+                    );
+                }
                 continue;
             }
             *count += 1;
@@ -453,83 +511,109 @@ pub fn compile_context_from_state(
     let cap_c = max_tokens * pct_c / 100;
 
     let mut included_ids: Vec<String> = Vec::new();
+    let mut item_costs: HashMap<String, usize> = HashMap::new();
+    let mut budget_dropped_details: HashMap<String, (usize, String)> = HashMap::new();
 
     let (mut r_items, mut x_items, mut e_items, mut c_items) = if req.profile == CompileProfile::Compact {
         // Pack X: and C: first up to their soft caps; unused spills over into R: -> E:
-        let (x_items, used_x) = pack_bucket(
+        let (x_items, used_x) = pack_bucket_with_explain(
             &antipatterns,
             cap_x,
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
-        let (c_items, used_c) = pack_bucket(
+        let (c_items, used_c) = pack_bucket_with_explain(
             &core_context,
             cap_c,
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
         let spillover = cap_x.saturating_sub(used_x) + cap_c.saturating_sub(used_c);
         let budget_r = (cap_r + spillover).min(max_tokens.saturating_sub(used_x + used_c));
-        let (r_items, used_r) = pack_bucket(
+        let (r_items, used_r) = pack_bucket_with_explain(
             &constraints,
             budget_r,
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
         let remaining_for_e = max_tokens.saturating_sub(used_x + used_c + used_r);
         let budget_e = (cap_e + cap_r.saturating_sub(used_r) + spillover).min(remaining_for_e);
-        let (e_items, _) = pack_bucket(
+        let (e_items, _) = pack_bucket_with_explain(
             &exemplars,
             budget_e,
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
         (r_items, x_items, e_items, c_items)
     } else {
         // Agent / SmallLlm: R -> X -> E pack up to soft caps, and remaining budget rolls into Core Context
         let mut remaining_total = max_tokens;
-        let (r_items, used_r) = pack_bucket(
+        let (r_items, used_r) = pack_bucket_with_explain(
             &constraints,
             cap_r.min(remaining_total),
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
         remaining_total = remaining_total.saturating_sub(used_r);
-        let (x_items, used_x) = pack_bucket(
+        let (x_items, used_x) = pack_bucket_with_explain(
             &antipatterns,
             cap_x.min(remaining_total),
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
         remaining_total = remaining_total.saturating_sub(used_x);
-        let (e_items, used_e) = pack_bucket(
+        let (e_items, used_e) = pack_bucket_with_explain(
             &exemplars,
             cap_e.min(remaining_total),
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
         remaining_total = remaining_total.saturating_sub(used_e);
-        let (c_items, _) = pack_bucket(
+        let (c_items, _) = pack_bucket_with_explain(
             &core_context,
             remaining_total,
             format,
             prefer_compact_text,
             max_node_tokens,
             &mut stats,
+            req.include_explain,
+            &mut item_costs,
+            &mut budget_dropped_details,
         );
         (r_items, x_items, e_items, c_items)
     };
@@ -561,6 +645,140 @@ pub fn compile_context_from_state(
     stats.prefix_hash = fnv1a_64_hex(rendered.as_bytes());
     stats.compile_ms = (t0.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0;
 
+    let explain = if req.include_explain {
+        let mut entries: Vec<ExplainEntry> = Vec::new();
+        let rank_map: HashMap<&str, usize> = included_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i + 1))
+            .collect();
+
+        let make_entry = |node: &Node,
+                          decision: ExplainDecision,
+                          reason: ExplainReason,
+                          detail: Option<String>,
+                          est_tok: usize,
+                          rank: Option<usize>|
+         -> ExplainEntry {
+            let kind_str = serde_json::to_value(node.node_type)
+                .ok()
+                .and_then(|v| v.as_str().map(ToOwned::to_owned))
+                .unwrap_or_else(|| "note".to_string());
+            let actor_id = node
+                .metadata
+                .get("actor_id")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned);
+            ExplainEntry {
+                id: node.id.clone(),
+                kind: kind_str,
+                title: node.title.clone(),
+                decision,
+                reason,
+                detail,
+                priority: node_priority(node),
+                tags: node.tags.clone(),
+                estimated_tokens: est_tok,
+                rank,
+                actor_id,
+            }
+        };
+
+        for (_, node) in active_nodes.values() {
+            if let Some(&rank) = rank_map.get(node.id.as_str()) {
+                let cost = item_costs
+                    .get(&node.id)
+                    .copied()
+                    .unwrap_or_else(|| estimate_raw_tokens(&node.content) + 2);
+                entries.push(make_entry(
+                    node,
+                    ExplainDecision::Included,
+                    ExplainReason::Selected,
+                    None,
+                    cost,
+                    Some(rank),
+                ));
+            } else if let Some((cost, detail)) = budget_dropped_details.get(&node.id) {
+                entries.push(make_entry(
+                    node,
+                    ExplainDecision::Excluded,
+                    ExplainReason::TokenBudgetExceeded,
+                    Some(detail.clone()),
+                    *cost,
+                    None,
+                ));
+            } else if let Some(detail) = tag_capped_reasons.get(&node.id) {
+                entries.push(make_entry(
+                    node,
+                    ExplainDecision::Excluded,
+                    ExplainReason::TagCapExceeded,
+                    Some(detail.clone()),
+                    estimate_raw_tokens(&node.content) + 2,
+                    None,
+                ));
+            } else {
+                let project_ok = match &req.project {
+                    Some(p) => node.project == *p || node.project == "*",
+                    None => true,
+                };
+                let tags_ok = req.tags.is_empty() || req.tags.iter().all(|t| node.tags.contains(t));
+                if !project_ok || !tags_ok {
+                    entries.push(make_entry(
+                        node,
+                        ExplainDecision::Excluded,
+                        ExplainReason::ProjectOrTagFiltered,
+                        Some(format!("project='{}'", node.project)),
+                        estimate_raw_tokens(&node.content) + 2,
+                        None,
+                    ));
+                } else {
+                    entries.push(make_entry(
+                        node,
+                        ExplainDecision::Excluded,
+                        ExplainReason::ChannelLimitExceeded,
+                        Some("exceeded bucket candidate limit".to_string()),
+                        estimate_raw_tokens(&node.content) + 2,
+                        None,
+                    ));
+                }
+            }
+        }
+
+        for node in &superseded_nodes {
+            entries.push(make_entry(
+                node,
+                ExplainDecision::Excluded,
+                ExplainReason::Superseded,
+                Some("superseded_by active node".to_string()),
+                estimate_raw_tokens(&node.content) + 2,
+                None,
+            ));
+        }
+
+        for node in &archived_nodes {
+            entries.push(make_entry(
+                node,
+                ExplainDecision::Excluded,
+                ExplainReason::Archived,
+                Some("status=archived".to_string()),
+                estimate_raw_tokens(&node.content) + 2,
+                None,
+            ));
+        }
+
+        entries.sort_by(|a, b| match (a.decision, b.decision) {
+            (ExplainDecision::Included, ExplainDecision::Excluded) => std::cmp::Ordering::Less,
+            (ExplainDecision::Excluded, ExplainDecision::Included) => std::cmp::Ordering::Greater,
+            (ExplainDecision::Included, ExplainDecision::Included) => a.rank.cmp(&b.rank),
+            (ExplainDecision::Excluded, ExplainDecision::Excluded) => {
+                b.priority.cmp(&a.priority).then_with(|| a.id.cmp(&b.id))
+            }
+        });
+        entries
+    } else {
+        Vec::new()
+    };
+
     Ok(CompiledContext {
         markdown: rendered,
         format,
@@ -570,6 +788,7 @@ pub fn compile_context_from_state(
         graph_expanded_count,
         degraded_offline: false,
         stats,
+        explain,
     })
 }
 
@@ -773,26 +992,43 @@ fn extract_node_item(
     }
 }
 
-fn pack_bucket(
+#[allow(clippy::too_many_arguments)]
+fn pack_bucket_with_explain(
     nodes: &[Node],
     budget: usize,
     format: CompileFormat,
     prefer_compact_text: bool,
     max_node_tokens: Option<usize>,
     stats: &mut CompileStats,
+    collect_explain: bool,
+    item_costs: &mut HashMap<String, usize>,
+    budget_dropped_details: &mut HashMap<String, (usize, String)>,
 ) -> (Vec<RenderedItem>, usize) {
     let mut items = Vec::new();
     let mut used = 0usize;
+    let mut stopped = false;
 
     for node in nodes {
         let remaining = budget.saturating_sub(used);
-        if remaining == 0 {
-            break;
+        if stopped || remaining == 0 {
+            if collect_explain {
+                let est = estimate_raw_tokens(&node.content) + 2;
+                budget_dropped_details.insert(
+                    node.id.clone(),
+                    (est, format!("needs {est} tok, remaining {remaining}/{budget}")),
+                );
+            } else {
+                break;
+            }
+            continue;
         }
 
         let item = extract_node_item(node, format, prefer_compact_text, max_node_tokens, stats);
         let cost = estimate_raw_tokens(&item.text) + 2;
         if cost <= remaining {
+            if collect_explain {
+                item_costs.insert(node.id.clone(), cost);
+            }
             items.push(item);
             used += cost;
             continue;
@@ -801,6 +1037,9 @@ fn pack_bucket(
         if format == CompileFormat::Markdown {
             if let Some((trunc_line, trunc_cost)) = truncate_markdown_node(node, remaining) {
                 stats.truncated_nodes_count += 1;
+                if collect_explain {
+                    item_costs.insert(node.id.clone(), trunc_cost);
+                }
                 items.push(RenderedItem {
                     id: node.id.clone(),
                     priority: node_priority(node),
@@ -809,9 +1048,20 @@ fn pack_bucket(
                     ex_output: None,
                 });
                 used += trunc_cost;
+                stopped = true;
+                continue;
             }
         }
-        break;
+
+        if collect_explain {
+            budget_dropped_details.insert(
+                node.id.clone(),
+                (cost, format!("needs {cost} tok, remaining {remaining}/{budget}")),
+            );
+            stopped = true;
+        } else {
+            break;
+        }
     }
 
     (items, used)

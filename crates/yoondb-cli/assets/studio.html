@@ -40,24 +40,20 @@
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
-    font-size: 14px;
+    font-size: 13px;
     line-height: 1.45;
   }
-  button, input, select, textarea {
-    font-family: inherit;
-    font-size: 13px;
-    color: var(--text);
-  }
+  button, input, select, textarea { font-family: inherit; font-size: 13px; color: var(--text); }
   .header {
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    padding: 12px 20px;
+    padding: 10px 20px;
     position: sticky;
     top: 0;
-    z-index: 10;
+    z-index: 20;
   }
   .header-inner {
-    max-width: 1360px;
+    max-width: 1440px;
     margin: 0 auto;
     display: flex;
     flex-wrap: wrap;
@@ -65,100 +61,94 @@
     justify-content: space-between;
     gap: 12px;
   }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-weight: 700;
-    font-size: 15px;
-    letter-spacing: -0.01em;
-  }
+  .brand-row { display: flex; align-items: center; gap: 10px; }
+  .brand { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
   .status-pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 8px;
+    padding: 3px 9px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 500;
     background: var(--surface-subtle);
     border: 1px solid var(--border);
     color: var(--text-muted);
   }
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #94a3b8;
-    display: inline-block;
-  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; display: inline-block; }
   .dot.ok { background: #10b981; }
   .dot.err { background: #ef4444; }
-  .header-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .field-inline {
+  .tabs {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--text-muted);
+    gap: 4px;
+    background: var(--surface-subtle);
+    padding: 3px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
   }
+  .tab-btn {
+    border: 0;
+    background: transparent;
+    padding: 5px 12px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  .header-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .field-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
   .input, .textarea, .select {
     width: 100%;
     border: 1px solid var(--border-strong);
     border-radius: 6px;
-    padding: 7px 10px;
+    padding: 6px 10px;
     background: var(--surface);
     outline: none;
-    transition: border-color 0.12s;
   }
   .input:focus, .textarea:focus, .select:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.1);
   }
-  .input-compact {
-    width: 170px;
-    padding: 5px 8px;
-    font-size: 12px;
-  }
-  .textarea {
-    min-height: 78px;
-    resize: vertical;
-  }
+  .input-compact { width: 165px; padding: 5px 8px; font-size: 12px; }
+  .input-mono { font-family: var(--font-mono); font-size: 12px; }
+  .textarea { min-height: 76px; resize: vertical; }
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 6px 12px;
+    gap: 5px;
+    padding: 6px 11px;
     border-radius: 6px;
     border: 1px solid var(--border-strong);
     background: var(--surface);
     color: var(--text);
     font-weight: 500;
+    font-size: 12px;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s;
+    white-space: nowrap;
   }
   .btn:hover { background: var(--surface-subtle); }
-  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-  .btn-primary {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #fff;
-  }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-  .btn-sm { padding: 4px 9px; font-size: 12px; }
+  .btn-sm { padding: 4px 8px; font-size: 11px; }
+  .btn-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-fg); }
+  .btn-danger-confirm { background: var(--err-fg); border-color: var(--err-fg); color: #fff; }
   .auth-bar {
     background: var(--warn-bg);
     border-bottom: 1px solid var(--warn-border);
     padding: 8px 20px;
   }
+  .auth-bar.hidden { display: none; }
   .auth-bar-inner {
-    max-width: 1360px;
+    max-width: 1440px;
     margin: 0 auto;
     display: flex;
     flex-wrap: wrap;
@@ -167,24 +157,16 @@
     font-size: 12px;
     color: var(--warn-fg);
   }
-  .auth-bar.hidden { display: none; }
   .container {
-    max-width: 1360px;
+    max-width: 1440px;
     margin: 0 auto;
     padding: 16px 20px 32px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
   }
-  .grid-2 {
-    display: grid;
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-    gap: 16px;
-    align-items: start;
-  }
-  @media (max-width: 960px) {
-    .grid-2 { grid-template-columns: minmax(0, 1fr); }
-  }
+  .tab-pane { display: none; flex-direction: column; gap: 14px; }
+  .tab-pane.active { display: flex; }
   .panel {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -192,105 +174,50 @@
     overflow: hidden;
   }
   .panel-header {
-    padding: 12px 16px;
+    padding: 11px 16px;
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    background: var(--surface);
   }
-  .panel-title {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .panel-subtitle {
-    font-size: 12px;
-    color: var(--text-subtle);
-  }
-  .panel-body {
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .type-grid {
+  .panel-title { margin: 0; font-size: 14px; font-weight: 600; }
+  .panel-subtitle { font-size: 12px; color: var(--text-subtle); }
+  .panel-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .split-explorer {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.85fr);
+    gap: 14px;
+    align-items: start;
   }
-  @media (max-width: 560px) {
-    .type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  .type-btn {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 7px 8px;
-    background: var(--surface);
-    cursor: pointer;
-    text-align: left;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .type-btn:hover { background: var(--surface-subtle); }
-  .type-btn.active {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-  .type-code {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--text-muted);
-  }
-  .type-label { font-size: 12px; font-weight: 500; }
-  .form-row {
+  .split-2 {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 130px;
-    gap: 8px;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    gap: 14px;
+    align-items: start;
   }
-  @media (max-width: 560px) {
-    .form-row { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 1024px) {
+    .split-explorer, .split-2 { grid-template-columns: minmax(0, 1fr); }
   }
-  .label {
-    display: block;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-muted);
-    margin-bottom: 4px;
-  }
-  .hint {
-    font-size: 11px;
-    color: var(--text-subtle);
-    margin-top: 2px;
-  }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     padding: 3px 9px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: 11px;
+    font-weight: 500;
     cursor: pointer;
   }
   .chip:hover { background: var(--surface-subtle); }
-  .chip.active {
-    background: var(--text);
-    border-color: var(--text);
-    color: #fff;
-  }
+  .chip.active { background: var(--text); border-color: var(--text); color: #fff; }
+  .chip-mono { font-family: var(--font-mono); }
   .badge {
     display: inline-flex;
     align-items: center;
@@ -308,17 +235,27 @@
   .badge-fact, .badge-default { background: var(--fact-bg); color: var(--fact-fg); border-color: var(--fact-border); }
   .badge-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
   .badge-err { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+  .badge-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
   .badge-op-commit { background: var(--accent-soft); color: var(--accent); border-color: #bfdbfe; }
   .badge-op-update { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
   .badge-op-archive { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
   .badge-op-restore { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
   .badge-op-compile { background: var(--fact-bg); color: var(--fact-fg); border-color: var(--fact-border); }
+  .form-drawer {
+    display: none;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 12px;
+    background: var(--bg);
+    flex-direction: column;
+    gap: 10px;
+  }
+  .form-drawer.open { display: flex; }
   .edit-banner {
     display: none;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 7px 10px;
+    padding: 6px 10px;
     border-radius: 6px;
     background: var(--warn-bg);
     border: 1px solid var(--warn-border);
@@ -327,33 +264,48 @@
     font-weight: 600;
   }
   .edit-banner.show { display: flex; }
-  .card.archived {
+  .type-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  @media (max-width: 560px) { .type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .type-btn {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: var(--surface);
+    cursor: pointer;
+    text-align: left;
+  }
+  .type-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+  .type-code { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--text-muted); margin-right: 4px; }
+  .form-row { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: 8px; }
+  .label { display: block; font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 3px; }
+  .table-wrap { overflow-x: auto; max-height: 520px; overflow-y: auto; }
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.data-table th, table.data-table td {
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  table.data-table th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--text-muted);
     background: var(--surface-subtle);
-    opacity: 0.78;
+    white-space: nowrap;
   }
-  .btn-warn {
-    background: var(--warn-bg);
-    border-color: var(--warn-border);
-    color: var(--warn-fg);
-  }
-  .btn-warn:hover { background: #fef3c7; }
-  .btn-danger-confirm {
-    background: var(--err-fg);
-    border-color: var(--err-fg);
-    color: #fff;
-  }
-  .btn-danger-confirm:hover { background: #991b1b; }
-  .card-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .card-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    max-height: 440px;
-    overflow-y: auto;
+  table.data-table th.sortable { cursor: pointer; user-select: none; }
+  table.data-table th.sortable:hover { color: var(--text); }
+  table.data-table tr.clickable { cursor: pointer; }
+  table.data-table tr.clickable:hover td { background: var(--accent-soft); }
+  table.data-table tr.selected td { background: #dbeafe; }
+  table.data-table tr.archived td { color: var(--text-subtle); background: #f8fafc; }
+  .cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+    gap: 10px;
   }
   .card {
     border: 1px solid var(--border);
@@ -363,34 +315,61 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    cursor: pointer;
   }
-  .card-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-  }
-  .card-meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+  .card:hover { border-color: var(--border-strong); }
+  .card.selected { border-color: var(--accent); background: var(--accent-soft); }
+  .card.archived { background: var(--surface-subtle); opacity: 0.78; }
+  .card-content { font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .card-summary {
     font-size: 11px;
-    color: var(--text-subtle);
+    color: var(--text-muted);
+    background: var(--surface-subtle);
+    padding: 3px 7px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
   }
-  .card-content {
-    font-size: 13px;
+  .mono { font-family: var(--font-mono); font-size: 11px; }
+  .code-box {
+    margin: 0;
+    padding: 11px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow: auto;
+    max-height: 320px;
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .card-summary {
-    font-size: 12px;
-    color: var(--text-muted);
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 8px;
+  }
+  .metric {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
     background: var(--surface-subtle);
-    padding: 4px 8px;
-    border-radius: 4px;
-    font-family: var(--font-mono);
+  }
+  .metric-label { font-size: 11px; color: var(--text-subtle); }
+  .metric-val { font-family: var(--font-mono); font-size: 14px; font-weight: 700; color: var(--text); }
+  .bar-row { display: grid; grid-template-columns: 95px 1fr 38px; align-items: center; gap: 8px; font-size: 12px; }
+  .bar-track { height: 8px; background: var(--surface-subtle); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: 4px; }
+  .lineage-list { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+  .lineage-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
   }
   .empty-state {
     border: 1px dashed var(--border-strong);
@@ -403,111 +382,48 @@
     align-items: center;
     gap: 10px;
   }
-  .metrics-bar {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-  }
-  @media (max-width: 560px) {
-    .metrics-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  .metric {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 8px 10px;
-    background: var(--surface-subtle);
-  }
-  .metric-label { font-size: 11px; color: var(--text-subtle); }
-  .metric-val {
-    font-family: var(--font-mono);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .preview-box {
-    margin: 0;
-    padding: 12px;
-    border-radius: 6px;
-    border: 1px solid var(--border);
-    background: #0f172a;
-    color: #e2e8f0;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    line-height: 1.5;
-    min-height: 170px;
-    max-height: 360px;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  .slider-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .slider-row input[type="range"] { flex: 1; }
-  .audit-table-wrap {
-    overflow-x: auto;
-  }
-  table.audit {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12px;
-  }
-  table.audit th, table.audit td {
-    text-align: left;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
-    vertical-align: top;
-  }
-  table.audit th {
-    font-weight: 600;
-    color: var(--text-muted);
-    background: var(--surface-subtle);
-    white-space: nowrap;
-  }
-  .mono { font-family: var(--font-mono); font-size: 11px; }
-  .err-text { color: var(--err-fg); font-size: 11px; margin-top: 2px; }
+  .err-text { color: var(--err-fg); font-size: 11px; }
   .toast {
     position: fixed;
     right: 20px;
     bottom: 20px;
-    padding: 9px 14px;
+    padding: 8px 14px;
     border-radius: 6px;
     background: var(--text);
     color: #fff;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
-    z-index: 50;
+    z-index: 60;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.16s;
+    transition: opacity 0.15s;
   }
   .toast.show { opacity: 1; }
   .toast.err { background: var(--err-fg); }
-  .divider { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
-  .row-between {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
+  .query-bar { display: flex; gap: 8px; align-items: center; }
+  .truncate-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body>
   <header class="header">
     <div class="header-inner">
-      <div class="brand">
-        <span id="titleText">YoonDB Studio</span>
+      <div class="brand-row">
+        <span class="brand">YoonDB Studio</span>
         <span class="status-pill" id="healthBadge">
           <span class="dot" id="healthDot"></span>
           <span id="healthText">Connecting...</span>
         </span>
       </div>
+
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="explorer" data-i18n="tabExplorer">Data Explorer</button>
+        <button type="button" class="tab-btn" data-tab="query" data-i18n="tabQuery">Query &amp; Explain</button>
+        <button type="button" class="tab-btn" data-tab="schema" data-i18n="tabSchema">Schema &amp; Audit</button>
+      </nav>
+
       <div class="header-controls">
         <label class="field-inline">
-          <span id="actorLabel">Actor ID</span>
+          <span data-i18n="actorLabel">Actor ID</span>
           <input type="text" class="input input-compact" id="actorInput" placeholder="user:web-ui">
         </label>
         <button type="button" class="btn btn-sm" id="langToggle">EN / KO</button>
@@ -517,211 +433,327 @@
 
   <div class="auth-bar hidden" id="authBar">
     <div class="auth-bar-inner">
-      <strong id="authPrompt">API key required for this server.</strong>
+      <strong data-i18n="authPrompt">API key required for this server.</strong>
       <input type="password" class="input input-compact" id="apiKeyInput" placeholder="Bearer token">
-      <button type="button" class="btn btn-sm btn-primary" id="saveApiKeyBtn">Apply</button>
-      <span id="authHint">Stored in sessionStorage only.</span>
+      <button type="button" class="btn btn-sm btn-primary" id="saveApiKeyBtn" data-i18n="authApply">Apply</button>
+      <span data-i18n="authHint">Stored in sessionStorage only.</span>
     </div>
   </div>
 
   <main class="container">
-    <div class="grid-2">
-      <!-- Panel A: Rule Cards -->
-      <section class="panel">
+    <!-- TAB 1: Data Explorer -->
+    <div class="tab-pane active" id="pane-explorer">
+      <div class="panel">
         <div class="panel-header">
-          <div>
-            <h2 class="panel-title" id="panelATitle">Rule Cards</h2>
-            <div class="panel-subtitle" id="panelASub">Add rules, prohibitions, examples, and background facts.</div>
-          </div>
-          <span class="badge badge-default" id="cardCountBadge">0</span>
-        </div>
-        <div class="panel-body">
-          <div class="edit-banner" id="editBanner">
-            <span id="editBannerText">Editing:</span>
-            <button type="button" class="btn btn-sm" id="cancelEditBannerBtn">Cancel</button>
-          </div>
-          <div class="type-grid" id="typeSelector">
-            <button type="button" class="type-btn active" data-kind="constraint">
-              <span class="type-code">R:</span>
-              <span class="type-label" data-i18n="typeRule">Must-Follow Rule</span>
-            </button>
-            <button type="button" class="type-btn" data-kind="antipattern">
-              <span class="type-code">X:</span>
-              <span class="type-label" data-i18n="typeAvoid">Never Do</span>
-            </button>
-            <button type="button" class="type-btn" data-kind="exemplar">
-              <span class="type-code">E:</span>
-              <span class="type-label" data-i18n="typeExample">Good Example</span>
-            </button>
-            <button type="button" class="type-btn" data-kind="fact">
-              <span class="type-code">C:</span>
-              <span class="type-label" data-i18n="typeFact">Key Fact</span>
-            </button>
-          </div>
-
-          <div>
-            <label class="label" for="cardBody" id="bodyLabel">Rule text</label>
-            <textarea class="textarea" id="cardBody" placeholder=""></textarea>
-          </div>
-
-          <div>
-            <label class="label" for="cardSummary" id="summaryLabel">Short summary (optional)</label>
-            <input type="text" class="input" id="cardSummary" placeholder="">
-            <div class="hint" id="summaryHint">Leave blank to auto-condense.</div>
-          </div>
-
-          <div class="form-row">
-            <div>
-              <label class="label" for="cardTags" id="tagsLabel">Tags (comma-separated)</label>
-              <input type="text" class="input" id="cardTags" placeholder="email, tone, policy">
-            </div>
-            <div>
-              <label class="label" for="cardPriority" id="priorityLabel">Priority</label>
-              <select class="select" id="cardPriority">
-                <option value="0" data-i18n="prioNormal">Normal</option>
-                <option value="1" data-i18n="prioHigh">High</option>
-                <option value="2" data-i18n="prioCritical">Critical</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="row-between">
-            <span class="hint" id="autoIdHint">Card ID is generated automatically.</span>
-            <div class="toolbar">
-              <button type="button" class="btn" id="cancelEditBtn" style="display: none;">Cancel</button>
-              <button type="button" class="btn btn-primary" id="saveCardBtn">Save Card</button>
-            </div>
-          </div>
-
-          <hr class="divider">
-
-          <div class="row-between">
+          <div class="toolbar">
             <div class="toolbar" id="statusChips">
               <button type="button" class="chip active" data-status="active" data-i18n="statusActive">Active</button>
               <button type="button" class="chip" data-status="archived" data-i18n="statusArchived">Archived</button>
               <button type="button" class="chip" data-status="all" data-i18n="statusAll">All</button>
             </div>
-            <input type="text" class="input input-compact" id="cardSearch" placeholder="Search cards...">
+            <div class="toolbar" id="filterChips">
+              <button type="button" class="chip active" data-filter="">All</button>
+              <button type="button" class="chip chip-mono" data-filter="constraint">R:</button>
+              <button type="button" class="chip chip-mono" data-filter="antipattern">X:</button>
+              <button type="button" class="chip chip-mono" data-filter="exemplar">E:</button>
+              <button type="button" class="chip chip-mono" data-filter="fact">C:</button>
+            </div>
+            <input type="text" class="input input-compact" id="cardSearch" placeholder="Search...">
           </div>
 
-          <div class="toolbar" id="filterChips">
-            <button type="button" class="chip active" data-filter="">All</button>
-            <button type="button" class="chip" data-filter="constraint">R:</button>
-            <button type="button" class="chip" data-filter="antipattern">X:</button>
-            <button type="button" class="chip" data-filter="exemplar">E:</button>
-            <button type="button" class="chip" data-filter="fact">C:</button>
+          <div class="toolbar">
+            <div class="toolbar" id="viewToggle">
+              <button type="button" class="chip active" data-view="table" data-i18n="viewTable">Table</button>
+              <button type="button" class="chip" data-view="cards" data-i18n="viewCards">Cards</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="exportJsonBtn">Export JSON</button>
+            <button type="button" class="btn btn-sm" id="exportCsvBtn">Export CSV</button>
+            <button type="button" class="btn btn-sm btn-primary" id="toggleFormBtn" data-i18n="newRule">+ New Rule</button>
           </div>
-
-          <div class="card-list" id="cardList"></div>
         </div>
-      </section>
 
-      <!-- Panel B: Prompt Compiler -->
-      <section class="panel">
-        <div class="panel-header">
-          <div>
-            <h2 class="panel-title" id="panelBTitle">Prompt Compiler</h2>
-            <div class="panel-subtitle" id="panelBSub">Preview the compact rule block sent to your AI model.</div>
-          </div>
-          <button type="button" class="btn btn-sm btn-primary" id="compileNowBtn">Compile Now</button>
-        </div>
         <div class="panel-body">
-          <div>
-            <label class="label" for="compileQuery" id="queryLabel">Task or question for AI</label>
-            <input type="text" class="input" id="compileQuery" placeholder="">
-          </div>
-
-          <div class="form-row">
-            <div>
-              <label class="label" for="compileStyle" id="styleLabel">Output style</label>
-              <select class="select" id="compileStyle">
-                <option value="compact_dense" data-i18n="styleCompact">Compact (Recommended)</option>
-                <option value="small_llm_md" data-i18n="styleMarkdown">Markdown</option>
-                <option value="compact_xml" data-i18n="styleXml">XML</option>
-              </select>
+          <div class="form-drawer" id="formDrawer">
+            <div class="edit-banner" id="editBanner">
+              <span id="editBannerText">Editing:</span>
+              <button type="button" class="btn btn-sm" id="cancelEditBannerBtn" data-i18n="cancel">Cancel</button>
+            </div>
+            <div class="type-grid" id="typeSelector">
+              <button type="button" class="type-btn active" data-kind="constraint">
+                <span class="type-code">R:</span><span data-i18n="typeRule">Must-Follow Rule</span>
+              </button>
+              <button type="button" class="type-btn" data-kind="antipattern">
+                <span class="type-code">X:</span><span data-i18n="typeAvoid">Never Do</span>
+              </button>
+              <button type="button" class="type-btn" data-kind="exemplar">
+                <span class="type-code">E:</span><span data-i18n="typeExample">Good Example</span>
+              </button>
+              <button type="button" class="type-btn" data-kind="fact">
+                <span class="type-code">C:</span><span data-i18n="typeFact">Key Fact</span>
+              </button>
             </div>
             <div>
-              <label class="label" for="tokenBudget" id="budgetLabel">Token budget</label>
-              <div class="slider-row">
-                <input type="range" id="tokenBudget" min="150" max="1000" step="50" value="300">
-                <span class="mono" id="tokenBudgetVal">300</span>
+              <label class="label" for="cardBody" data-i18n="bodyLabel">Rule text</label>
+              <textarea class="textarea" id="cardBody"></textarea>
+            </div>
+            <div>
+              <label class="label" for="cardSummary" data-i18n="summaryLabel">Short summary (optional)</label>
+              <input type="text" class="input" id="cardSummary">
+            </div>
+            <div class="form-row">
+              <div>
+                <label class="label" for="cardTags" data-i18n="tagsLabel">Tags (comma-separated)</label>
+                <input type="text" class="input" id="cardTags" placeholder="email, policy, date">
+              </div>
+              <div>
+                <label class="label" for="cardPriority" data-i18n="priorityLabel">Priority</label>
+                <select class="select" id="cardPriority">
+                  <option value="0" data-i18n="prioNormal">Normal (0)</option>
+                  <option value="1" data-i18n="prioHigh">High (1)</option>
+                  <option value="2" data-i18n="prioCritical">Critical (2)</option>
+                </select>
+              </div>
+            </div>
+            <div class="row-between">
+              <span class="panel-subtitle" data-i18n="autoIdHint">Card ID is generated automatically.</span>
+              <div class="toolbar">
+                <button type="button" class="btn" id="cancelEditBtn" data-i18n="cancel">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveCardBtn" data-i18n="saveCard">Save Card</button>
               </div>
             </div>
           </div>
 
-          <div class="metrics-bar">
-            <div class="metric">
-              <div class="metric-label" id="mTimeLabel">Compile Time</div>
-              <div class="metric-val" id="mTimeVal">-</div>
+          <div class="split-explorer">
+            <div id="explorerListHost"></div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title" data-i18n="inspectorTitle">Row Inspector</span>
+                <button type="button" class="btn btn-sm" id="copyRowJsonBtn" data-i18n="copyJson">Copy JSON</button>
+              </div>
+              <div class="panel-body" id="inspectorBody">
+                <div class="panel-subtitle" data-i18n="inspectorEmpty">Select a row or card to inspect lineage and raw JSON.</div>
+              </div>
             </div>
-            <div class="metric">
-              <div class="metric-label" id="mTokensLabel">Tokens</div>
-              <div class="metric-val" id="mTokensVal">-</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: Query & Explain -->
+    <div class="tab-pane" id="pane-query">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" data-i18n="queryConsoleTitle">Structured Query Console</h2>
+            <div class="panel-subtitle" data-i18n="queryConsoleSub">Filter rules deterministically with DSL operators (Ctrl/Cmd+Enter to run).</div>
+          </div>
+          <span class="mono" id="queryMetaText">-</span>
+        </div>
+        <div class="panel-body">
+          <div class="query-bar">
+            <input type="text" class="input input-mono" id="dslInput" value="kind:R,X status:active sort:priority:desc" placeholder="kind:R,X status:active tag:date priority>=1 actor:claude*">
+            <button type="button" class="btn btn-primary" id="runQueryBtn" data-i18n="runQuery">Run Query</button>
+          </div>
+          <div class="toolbar" id="queryPresets">
+            <button type="button" class="chip chip-mono" data-dsl="kind:R,X status:active">kind:R,X status:active</button>
+            <button type="button" class="chip chip-mono" data-dsl="priority>=1 sort:priority:desc">priority&gt;=1 sort:priority:desc</button>
+            <button type="button" class="chip chip-mono" data-dsl="status:archived">status:archived</button>
+            <button type="button" class="chip chip-mono" data-dsl="status:all sort:updated:desc limit:50">status:all sort:updated:desc limit:50</button>
+          </div>
+          <div class="toolbar" id="parsedFilterBadges"></div>
+          <div class="err-text" id="queryErr"></div>
+          <div class="table-wrap" id="queryResultWrap"></div>
+          <pre class="code-box" id="queryRowJson" style="display: none;"></pre>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" data-i18n="explainTitle">Compile EXPLAIN Debugger</h2>
+            <div class="panel-subtitle" data-i18n="explainSub">See exact token costs and why every node was included or excluded.</div>
+          </div>
+          <button type="button" class="btn btn-primary" id="compileExplainBtn" data-i18n="compileExplain">Compile &amp; Explain</button>
+        </div>
+        <div class="panel-body">
+          <div class="form-row" style="grid-template-columns: minmax(0, 1fr) 190px 190px;">
+            <div>
+              <label class="label" for="compileQuery" data-i18n="taskLabel">Task or question</label>
+              <input type="text" class="input" id="compileQuery" placeholder="Optional query...">
             </div>
-            <div class="metric">
-              <div class="metric-label" id="mCardsLabel">Cards Used</div>
-              <div class="metric-val" id="mCardsVal">-</div>
+            <div>
+              <label class="label" for="compileStyle" data-i18n="styleLabel">Output style</label>
+              <select class="select" id="compileStyle">
+                <option value="compact_dense">Compact (en_dense)</option>
+                <option value="small_llm_md">Markdown (small_llm)</option>
+                <option value="compact_xml">XML (compact)</option>
+              </select>
             </div>
-            <div class="metric">
-              <div class="metric-label" id="mHashLabel">Prefix Hash</div>
-              <div class="metric-val" id="mHashVal" title="">-</div>
+            <div>
+              <label class="label" for="tokenBudget"><span data-i18n="budgetLabel">Token budget</span>: <span class="mono" id="tokenBudgetVal">300</span></label>
+              <input type="range" id="tokenBudget" min="150" max="1000" step="50" value="300" style="width: 100%; margin-top: 6px;">
             </div>
           </div>
 
-          <pre class="preview-box" id="compilePreview"></pre>
+          <div class="metrics-grid">
+            <div class="metric">
+              <div class="metric-label" data-i18n="mTimeLabel">Compile Time</div>
+              <div class="metric-val" id="mTimeVal">-</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label" data-i18n="mTokensLabel">Tokens (used/budget)</div>
+              <div class="metric-val" id="mTokensVal">-</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label" data-i18n="mIncExcLabel">Included / Excluded</div>
+              <div class="metric-val" id="mIncExcVal">-</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label" data-i18n="mHashLabel">Prefix Hash</div>
+              <div class="metric-val" id="mHashVal" title="">-</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label" data-i18n="mCacheLabel">Cache Stability</div>
+              <div class="metric-val"><span class="badge badge-default" id="cacheStabilityBadge">-</span></div>
+            </div>
+          </div>
 
-          <div class="toolbar">
-            <button type="button" class="btn btn-primary" id="copyRawBtn">Copy Prompt</button>
-            <button type="button" class="btn" id="copyChatBtn">Copy for Gemini / Claude / ChatGPT</button>
+          <div class="split-2">
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title" data-i18n="compiledPromptTitle">Compiled Prompt</span>
+                <div class="toolbar">
+                  <button type="button" class="btn btn-sm btn-primary" id="copyRawBtn" data-i18n="copyRaw">Copy Prompt</button>
+                  <button type="button" class="btn btn-sm" id="copyChatBtn" data-i18n="copyChat">Copy for AI Chat</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <pre class="code-box" id="compilePreview"></pre>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title" data-i18n="planTitle">Execution Plan (EXPLAIN)</span>
+                <div class="toolbar" id="explainFilterChips">
+                  <button type="button" class="chip active" data-ef="all">All</button>
+                  <button type="button" class="chip" data-ef="included" data-i18n="included">Included</button>
+                  <button type="button" class="chip" data-ef="excluded" data-i18n="excluded">Excluded</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Decision</th>
+                      <th>Rank</th>
+                      <th>ID</th>
+                      <th>Type</th>
+                      <th>Prio</th>
+                      <th>Tok</th>
+                      <th>Reason</th>
+                      <th>Detail</th>
+                      <th>Actor</th>
+                    </tr>
+                  </thead>
+                  <tbody id="explainBody"></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </section>
     </div>
 
-    <!-- Panel C: Audit Log -->
-    <section class="panel">
-      <div class="panel-header">
-        <div>
-          <h2 class="panel-title" id="panelCTitle">Activity &amp; Audit Log</h2>
-          <div class="panel-subtitle" id="panelCSub">Track which user, agent, or model wrote or read rules.</div>
+    <!-- TAB 3: Schema & Audit -->
+    <div class="tab-pane" id="pane-schema">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" data-i18n="overviewTitle">DB Overview</h2>
+            <div class="panel-subtitle" id="statsFileLabel">-</div>
+          </div>
+          <button type="button" class="btn btn-sm" id="refreshStatsBtn" data-i18n="refresh">Refresh</button>
         </div>
-        <div class="toolbar">
-          <select class="select" id="auditOpFilter" style="width: 118px; padding: 4px 8px;">
-            <option value="">All Ops</option>
-            <option value="commit">commit</option>
-            <option value="update">update</option>
-            <option value="archive">archive</option>
-            <option value="restore">restore</option>
-            <option value="compile">compile</option>
-          </select>
-          <input type="text" class="input input-compact" id="auditActorFilter" placeholder="Filter Actor ID">
-          <label class="field-inline" style="cursor: pointer;">
-            <input type="checkbox" id="auditAutoRefresh">
-            <span id="autoRefreshLabel">Auto-refresh (5s)</span>
-          </label>
-          <button type="button" class="btn btn-sm" id="auditRefreshBtn">Refresh</button>
+        <div class="panel-body">
+          <div class="metrics-grid" id="statsMetrics"></div>
+          <div class="split-2">
+            <div>
+              <div class="label" data-i18n="distByKind">Active nodes by kind</div>
+              <div id="kindDistBars" style="display: flex; flex-direction: column; gap: 6px;"></div>
+            </div>
+            <div>
+              <div class="label" data-i18n="topActors">Top actors</div>
+              <div class="toolbar" id="topActorBadges"></div>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="panel-body">
-        <div class="toolbar" id="actorSummaryChips"></div>
-        <div class="audit-table-wrap">
-          <table class="audit">
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title" data-i18n="schemaRefTitle">Node Schema Reference</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
             <thead>
               <tr>
-                <th id="thTime">Time</th>
-                <th id="thStatus">Status</th>
-                <th id="thOp">Action</th>
-                <th id="thActor">Actor</th>
-                <th id="thTransport">Source</th>
-                <th id="thDetail">Cards / Hash</th>
-                <th id="thLatency">Latency</th>
+                <th>Category</th>
+                <th>Key</th>
+                <th>Alias / Type</th>
+                <th>Description</th>
               </tr>
             </thead>
-            <tbody id="auditBody"></tbody>
+            <tbody id="schemaBody"></tbody>
           </table>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" data-i18n="auditTitle">Activity &amp; Audit Log</h2>
+            <div class="panel-subtitle" data-i18n="auditSub">Append-only trail of commits, updates, archives, restores, and compiles.</div>
+          </div>
+          <div class="toolbar">
+            <select class="select" id="auditOpFilter" style="width: 118px; padding: 4px 8px;">
+              <option value="">All Ops</option>
+              <option value="commit">commit</option>
+              <option value="update">update</option>
+              <option value="archive">archive</option>
+              <option value="restore">restore</option>
+              <option value="compile">compile</option>
+            </select>
+            <input type="text" class="input input-compact" id="auditActorFilter" placeholder="Filter Actor ID">
+            <label class="field-inline" style="cursor: pointer;">
+              <input type="checkbox" id="auditAutoRefresh">
+              <span data-i18n="autoRefresh">Auto-refresh (5s)</span>
+            </label>
+            <button type="button" class="btn btn-sm" id="auditRefreshBtn" data-i18n="refresh">Refresh</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="toolbar" id="actorSummaryChips"></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                  <th>Actor</th>
+                  <th>Source</th>
+                  <th>Cards / Hash</th>
+                  <th>Latency</th>
+                </tr>
+              </thead>
+              <tbody id="auditBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <div class="toast" id="toast"></div>
@@ -732,190 +764,202 @@
 
   const I18N = {
     en: {
-      panelATitle: "Rule Cards",
-      panelASub: "Add rules, prohibitions, examples, and background facts.",
-      panelBTitle: "Prompt Compiler",
-      panelBSub: "Preview the compact rule block sent to your AI model.",
-      panelCTitle: "Activity & Audit Log",
-      panelCSub: "Track which user, agent, or model wrote or read rules.",
+      tabExplorer: "Data Explorer",
+      tabQuery: "Query & Explain",
+      tabSchema: "Schema & Audit",
       actorLabel: "Actor ID",
       authPrompt: "API key required for this server.",
       authHint: "Stored in sessionStorage only.",
       authApply: "Apply",
+      statusActive: "Active",
+      statusArchived: "Archived",
+      statusAll: "All",
+      viewTable: "Table",
+      viewCards: "Cards",
+      newRule: "+ New Rule",
+      cancel: "Cancel",
+      saveCard: "Save Card",
+      saveChanges: "Save Changes",
+      editingPrefix: "Editing: ",
+      editBtn: "Edit",
+      archiveBtn: "Archive",
+      confirmArchiveBtn: "Confirm Archive?",
+      restoreBtn: "Restore",
       typeRule: "Must-Follow Rule",
       typeAvoid: "Never Do",
       typeExample: "Good Example",
       typeFact: "Key Fact",
       bodyLabel: "Rule text",
       summaryLabel: "Short summary (optional)",
-      summaryHint: "Leave blank to auto-condense.",
       tagsLabel: "Tags (comma-separated)",
       priorityLabel: "Priority",
-      prioNormal: "Normal",
-      prioHigh: "High",
-      prioCritical: "Critical",
+      prioNormal: "Normal (0)",
+      prioHigh: "High (1)",
+      prioCritical: "Critical (2)",
       autoIdHint: "Card ID is generated automatically.",
-      saveCard: "Save Card",
-      saveChanges: "Save Changes",
-      cancel: "Cancel",
-      editingPrefix: "Editing: ",
-      editBtn: "Edit",
-      archiveBtn: "Archive",
-      confirmArchiveBtn: "Confirm Archive?",
-      restoreBtn: "Restore",
-      statusActive: "Active",
-      statusArchived: "Archived",
-      statusAll: "All",
+      inspectorTitle: "Row Inspector",
+      inspectorEmpty: "Select a row or card to inspect lineage and raw JSON.",
+      copyJson: "Copy JSON",
+      queryConsoleTitle: "Structured Query Console",
+      queryConsoleSub: "Filter rules deterministically with DSL operators (Ctrl/Cmd+Enter to run).",
+      runQuery: "Run Query",
+      explainTitle: "Compile EXPLAIN Debugger",
+      explainSub: "See exact token costs and why every node was included or excluded.",
+      compileExplain: "Compile & Explain",
+      taskLabel: "Task or question",
+      styleLabel: "Output style",
+      budgetLabel: "Token budget",
+      mTimeLabel: "Compile Time",
+      mTokensLabel: "Tokens (used/budget)",
+      mIncExcLabel: "Included / Excluded",
+      mHashLabel: "Prefix Hash",
+      mCacheLabel: "Cache Stability",
+      compiledPromptTitle: "Compiled Prompt",
+      copyRaw: "Copy Prompt",
+      copyChat: "Copy for AI Chat",
+      planTitle: "Execution Plan (EXPLAIN)",
+      included: "Included",
+      excluded: "Excluded",
+      overviewTitle: "DB Overview",
+      distByKind: "Active nodes by kind",
+      topActors: "Top actors",
+      schemaRefTitle: "Node Schema Reference",
+      auditTitle: "Activity & Audit Log",
+      auditSub: "Append-only trail of commits, updates, archives, restores, and compiles.",
+      autoRefresh: "Auto-refresh (5s)",
+      refresh: "Refresh",
+      emptyTitle: "No rules found.",
+      loadSamples: "Load 3 Sample Cards",
+      copied: "Copied!",
+      savedToast: "Card saved.",
       updatedToast: "Card updated.",
       archivedToast: "Card archived.",
       restoredToast: "Card restored.",
-      searchPlaceholder: "Search cards...",
-      emptyTitle: "No rule cards yet.",
-      loadSamples: "Load 3 Sample Cards",
-      queryLabel: "Task or question for AI",
-      queryPlaceholder: "Describe the task or question to test rule matching...",
-      styleLabel: "Output style",
-      styleCompact: "Compact (Recommended)",
-      styleMarkdown: "Markdown",
-      styleXml: "XML",
-      budgetLabel: "Token budget",
-      compileNow: "Compile Now",
-      mTimeLabel: "Compile Time",
-      mTokensLabel: "Tokens",
-      mCardsLabel: "Cards Used",
-      mHashLabel: "Prefix Hash",
-      copyRaw: "Copy Prompt",
-      copyChat: "Copy for Gemini / Claude / ChatGPT",
-      copied: "Copied!",
-      copyPrefix: "Follow these rules strictly:\n\n",
-      autoRefresh: "Auto-refresh (5s)",
-      refresh: "Refresh",
-      filterActorPh: "Filter Actor ID",
-      thTime: "Time",
-      thStatus: "Status",
-      thOp: "Action",
-      thActor: "Actor",
-      thTransport: "Source",
-      thDetail: "Cards / Hash",
-      thLatency: "Latency",
-      savedToast: "Card saved.",
       samplesLoaded: "3 sample cards added.",
-      emptyPreview: "(No matching cards compiled yet.)",
-      noAudit: "No activity recorded yet.",
       needBody: "Please enter rule text.",
       authErr: "Unauthorized (401). Please enter a valid API key.",
-      phConstraint: "e.g., Write customer emails in polite, concise paragraphs under 120 words.",
-      phAntipattern: "e.g., Never include internal ticket codes in customer-facing replies.",
-      phExemplar: "e.g., `Delay notice` => We apologize for the delay and will update you by 5 PM UTC.",
-      phFact: "e.g., Standard support hours are Monday to Friday, 09:00-18:00 local time.",
-      summaryPh: "One-line English summary for compact mode"
+      cacheStable: "Cache Stable",
+      hashChanged: "Hash Changed",
+      copyPrefix: "Follow these rules strictly:\n\n"
     },
     ko: {
-      panelATitle: "규칙 카드",
-      panelASub: "꼭 지킬 규칙, 금지사항, 좋은 예시, 배경 사실을 카드로 저장합니다.",
-      panelBTitle: "프롬프트 컴파일 미리보기",
-      panelBSub: "AI 모델에 붙여넣을 압축 규칙 블록을 실시간으로 확인합니다.",
-      panelCTitle: "활동 및 감사 로그",
-      panelCSub: "어떤 사용자·에이전트·모델이 규칙을 저장하거나 조회했는지 추적합니다.",
+      tabExplorer: "데이터 탐색기",
+      tabQuery: "쿼리 & 실행 계획",
+      tabSchema: "스키마 & 감사 로그",
       actorLabel: "작성자 ID",
       authPrompt: "이 서버는 API 키가 필요합니다.",
       authHint: "sessionStorage에만 임시 저장됩니다.",
       authApply: "적용",
-      typeRule: "꼭 지킬 규칙",
-      typeAvoid: "절대 금지",
-      typeExample: "좋은 예시",
-      typeFact: "배경 사실",
-      bodyLabel: "카드 내용",
-      summaryLabel: "한 줄 압축 요약 (선택)",
-      summaryHint: "비워두면 자동 요약됩니다.",
-      tagsLabel: "태그 (쉼표 구분)",
-      priorityLabel: "중요도",
-      prioNormal: "보통",
-      prioHigh: "높음",
-      prioCritical: "긴급",
-      autoIdHint: "카드 ID는 자동으로 생성됩니다.",
+      statusActive: "활성",
+      statusArchived: "비활성",
+      statusAll: "전체",
+      viewTable: "테이블",
+      viewCards: "카드",
+      newRule: "+ 새 규칙",
+      cancel: "취소",
       saveCard: "카드 저장",
       saveChanges: "변경 저장",
-      cancel: "취소",
       editingPrefix: "수정 중: ",
       editBtn: "수정",
       archiveBtn: "비활성화",
       confirmArchiveBtn: "정말 비활성화?",
       restoreBtn: "복구",
-      statusActive: "활성",
-      statusArchived: "비활성",
-      statusAll: "전체",
+      typeRule: "꼭 지킬 규칙",
+      typeAvoid: "절대 금지",
+      typeExample: "좋은 예시",
+      typeFact: "배경 사실",
+      bodyLabel: "규칙 내용",
+      summaryLabel: "한 줄 압축 요약 (선택)",
+      tagsLabel: "태그 (쉼표 구분)",
+      priorityLabel: "중요도",
+      prioNormal: "보통 (0)",
+      prioHigh: "높음 (1)",
+      prioCritical: "긴급 (2)",
+      autoIdHint: "카드 ID는 자동으로 생성됩니다.",
+      inspectorTitle: "행 상세 (Inspector)",
+      inspectorEmpty: "행이나 카드를 클릭하면 이력과 Raw JSON이 표시됩니다.",
+      copyJson: "JSON 복사",
+      queryConsoleTitle: "구조화 쿼리 콘솔",
+      queryConsoleSub: "DSL 연산자로 규칙을 결정론적으로 조회합니다 (Ctrl/Cmd+Enter 실행).",
+      runQuery: "쿼리 실행",
+      explainTitle: "컴파일 실행 계획 (EXPLAIN)",
+      explainSub: "각 노드의 토큰 비용과 포함·탈락 사유를 확인합니다.",
+      compileExplain: "컴파일 & 분석",
+      taskLabel: "작업 또는 질문",
+      styleLabel: "출력 스타일",
+      budgetLabel: "토큰 예산",
+      mTimeLabel: "컴파일 시간",
+      mTokensLabel: "토큰 (사용/예산)",
+      mIncExcLabel: "포함 / 탈락",
+      mHashLabel: "프리픽스 해시",
+      mCacheLabel: "캐시 안정성",
+      compiledPromptTitle: "컴파일된 프롬프트",
+      copyRaw: "프롬프트 복사",
+      copyChat: "AI 채팅용 복사",
+      planTitle: "실행 계획 (EXPLAIN)",
+      included: "포함",
+      excluded: "탈락",
+      overviewTitle: "DB 개요",
+      distByKind: "활성 노드 타입 분포",
+      topActors: "상위 작성자",
+      schemaRefTitle: "노드 스키마 레퍼런스",
+      auditTitle: "활동 및 감사 로그",
+      auditSub: "커밋·수정·비활성화·복구·컴파일의 Append-Only 이력입니다.",
+      autoRefresh: "자동 새로고침 (5초)",
+      refresh: "새로고침",
+      emptyTitle: "조건에 맞는 규칙이 없습니다.",
+      loadSamples: "샘플 카드 3개 불러오기",
+      copied: "복사됨!",
+      savedToast: "카드가 저장되었습니다.",
       updatedToast: "카드가 수정되었습니다.",
       archivedToast: "카드가 비활성화되었습니다.",
       restoredToast: "카드가 복구되었습니다.",
-      searchPlaceholder: "카드 검색...",
-      emptyTitle: "저장된 규칙 카드가 없습니다.",
-      loadSamples: "샘플 카드 3개 불러오기",
-      queryLabel: "AI에게 시킬 작업 또는 질문",
-      queryPlaceholder: "AI에게 시킬 작업이나 질문을 입력해 보세요...",
-      styleLabel: "출력 스타일",
-      styleCompact: "압축형 (추천)",
-      styleMarkdown: "Markdown",
-      styleXml: "XML",
-      budgetLabel: "토큰 예산",
-      compileNow: "지금 컴파일",
-      mTimeLabel: "컴파일 시간",
-      mTokensLabel: "예상 토큰",
-      mCardsLabel: "사용된 카드",
-      mHashLabel: "프리픽스 해시",
-      copyRaw: "프롬프트 복사",
-      copyChat: "Gemini / Claude / ChatGPT용 복사",
-      copied: "복사됨!",
-      copyPrefix: "아래 규칙을 반드시 지켜서 답변하세요:\n\n",
-      autoRefresh: "자동 새로고침 (5초)",
-      refresh: "새로고침",
-      filterActorPh: "Actor ID 필터",
-      thTime: "시각",
-      thStatus: "상태",
-      thOp: "작업",
-      thActor: "작성자",
-      thTransport: "경로",
-      thDetail: "카드 / 해시",
-      thLatency: "지연시간",
-      savedToast: "카드가 저장되었습니다.",
       samplesLoaded: "샘플 카드 3개를 추가했습니다.",
-      emptyPreview: "(아직 매칭된 카드가 없습니다.)",
-      noAudit: "기록된 활동이 없습니다.",
-      needBody: "카드 내용을 입력해 주세요.",
+      needBody: "규칙 내용을 입력해 주세요.",
       authErr: "인증 실패(401). 올바른 API 키를 입력해 주세요.",
-      phConstraint: "예: 고객 회신 이메일은 120단어 이내의 정중하고 간결한 문단으로 작성한다.",
-      phAntipattern: "예: 고객에게 보내는 답변에 내부 티켓 번호를 절대 포함하지 않는다.",
-      phExemplar: "예: `지연 안내` => 처리가 지연되어 죄송합니다. 오후 5시까지 다시 안내드리겠습니다.",
-      phFact: "예: 기본 고객지원 운영 시간은 평일 09:00~18:00입니다.",
-      summaryPh: "압축 모드용 한 줄 요약 (선택)"
+      cacheStable: "캐시 유지됨",
+      hashChanged: "해시 변경됨",
+      copyPrefix: "아래 규칙을 반드시 지켜서 답변하세요:\n\n"
     }
   };
 
-  const KIND_BADGE = {
+  const KIND_INFO = {
     constraint: { code: "R:", cls: "badge-constraint" },
     antipattern: { code: "X:", cls: "badge-antipattern" },
     exemplar: { code: "E:", cls: "badge-exemplar" },
     fact: { code: "C:", cls: "badge-fact" }
   };
 
-  let state = {
+  const state = {
     lang: localStorage.getItem("yoondb_lang") === "ko" ? "ko" : "en",
-    selectedKind: "constraint",
-    filterKind: "",
+    activeTab: "explorer",
+    viewMode: localStorage.getItem("yoondb_view") === "cards" ? "cards" : "table",
     filterStatus: "active",
+    filterKind: "",
+    selectedKind: "constraint",
     editingId: null,
+    selectedRow: null,
+    explorerRows: [],
+    sortCol: "priority",
+    sortDir: "desc",
     confirmArchiveId: null,
     confirmArchiveTimer: null,
     compiledText: "",
-    authRequired: false,
-    autoTimer: null,
-    compileTimer: null
+    lastPrefixHash: null,
+    explainRows: [],
+    explainFilter: "all",
+    autoTimer: null
   };
 
   const $ = (id) => document.getElementById(id);
+  const t = (k) => (I18N[state.lang] && I18N[state.lang][k]) || I18N.en[k] || k;
 
-  function t(key) {
-    return (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+  function clearEl(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+  function makeEl(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
   }
 
   function showToast(msg, isErr) {
@@ -924,23 +968,14 @@
     el.classList.toggle("err", !!isErr);
     el.classList.add("show");
     clearTimeout(el._timer);
-    el._timer = setTimeout(() => el.classList.remove("show"), 2400);
+    el._timer = setTimeout(() => el.classList.remove("show"), 2300);
   }
 
-  function getActorId() {
-    const val = $("actorInput").value.trim();
-    return val || "user:web-ui";
-  }
-
-  function getApiKey() {
-    return sessionStorage.getItem("yoondb_api_key") || "";
-  }
+  function getActorId() { return $("actorInput").value.trim() || "user:web-ui"; }
+  function getApiKey() { return sessionStorage.getItem("yoondb_api_key") || ""; }
 
   function makeHeaders(includeJson) {
-    const h = {
-      "X-YoonDB-Actor-Id": getActorId(),
-      "X-YoonDB-Actor-Type": "user"
-    };
+    const h = { "X-YoonDB-Actor-Id": getActorId(), "X-YoonDB-Actor-Type": "user" };
     if (includeJson) h["Content-Type"] = "application/json";
     const key = getApiKey();
     if (key) h["Authorization"] = "Bearer " + key;
@@ -958,453 +993,8 @@
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) {}
-    if (!res.ok) {
-      const msg = (data && data.error) ? data.error : ("HTTP " + res.status);
-      throw new Error(msg);
-    }
+    if (!res.ok) throw new Error((data && data.error) ? data.error : ("HTTP " + res.status));
     return data;
-  }
-
-  function clearEl(el) {
-    while (el.firstChild) el.removeChild(el.firstChild);
-  }
-
-  function makeEl(tag, cls, text) {
-    const el = document.createElement(tag);
-    if (cls) el.className = cls;
-    if (text !== undefined && text !== null) el.textContent = String(text);
-    return el;
-  }
-
-  function updateBodyPlaceholder() {
-    const map = {
-      constraint: "phConstraint",
-      antipattern: "phAntipattern",
-      exemplar: "phExemplar",
-      fact: "phFact"
-    };
-    $("cardBody").placeholder = t(map[state.selectedKind] || "phConstraint");
-  }
-
-  function applyLang() {
-    document.documentElement.lang = state.lang;
-    $("panelATitle").textContent = t("panelATitle");
-    $("panelASub").textContent = t("panelASub");
-    $("panelBTitle").textContent = t("panelBTitle");
-    $("panelBSub").textContent = t("panelBSub");
-    $("panelCTitle").textContent = t("panelCTitle");
-    $("panelCSub").textContent = t("panelCSub");
-    $("actorLabel").textContent = t("actorLabel");
-    $("authPrompt").textContent = t("authPrompt");
-    $("authHint").textContent = t("authHint");
-    $("saveApiKeyBtn").textContent = t("authApply");
-    $("bodyLabel").textContent = t("bodyLabel");
-    $("summaryLabel").textContent = t("summaryLabel");
-    $("summaryHint").textContent = t("summaryHint");
-    $("cardSummary").placeholder = t("summaryPh");
-    $("tagsLabel").textContent = t("tagsLabel");
-    $("priorityLabel").textContent = t("priorityLabel");
-    $("autoIdHint").textContent = t("autoIdHint");
-    $("saveCardBtn").textContent = state.editingId ? t("saveChanges") : t("saveCard");
-    $("cancelEditBtn").textContent = t("cancel");
-    $("cancelEditBannerBtn").textContent = t("cancel");
-    if (state.editingId) {
-      $("editBannerText").textContent = t("editingPrefix") + state.editingId;
-    }
-    $("cardSearch").placeholder = t("searchPlaceholder");
-    $("queryLabel").textContent = t("queryLabel");
-    $("compileQuery").placeholder = t("queryPlaceholder");
-    $("styleLabel").textContent = t("styleLabel");
-    $("budgetLabel").textContent = t("budgetLabel");
-    $("compileNowBtn").textContent = t("compileNow");
-    $("mTimeLabel").textContent = t("mTimeLabel");
-    $("mTokensLabel").textContent = t("mTokensLabel");
-    $("mCardsLabel").textContent = t("mCardsLabel");
-    $("mHashLabel").textContent = t("mHashLabel");
-    $("copyRawBtn").textContent = t("copyRaw");
-    $("copyChatBtn").textContent = t("copyChat");
-    $("autoRefreshLabel").textContent = t("autoRefresh");
-    $("auditRefreshBtn").textContent = t("refresh");
-    $("auditActorFilter").placeholder = t("filterActorPh");
-    $("thTime").textContent = t("thTime");
-    $("thStatus").textContent = t("thStatus");
-    $("thOp").textContent = t("thOp");
-    $("thActor").textContent = t("thActor");
-    $("thTransport").textContent = t("thTransport");
-    $("thDetail").textContent = t("thDetail");
-    $("thLatency").textContent = t("thLatency");
-
-    document.querySelectorAll("[data-i18n]").forEach((el) => {
-      el.textContent = t(el.getAttribute("data-i18n"));
-    });
-    updateBodyPlaceholder();
-  }
-
-  function autoCardId(kind) {
-    const prefix = { constraint: "c", antipattern: "ap", exemplar: "ex", fact: "f" }[kind] || "n";
-    const ts = Date.now().toString(36);
-    const rnd = Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
-    return prefix + "-" + ts + "-" + rnd;
-  }
-
-  async function loadHealth() {
-    try {
-      const h = await fetch("/health").then((r) => r.json());
-      $("healthDot").className = "dot ok";
-      const dbName = String(h.db || "").split(/[\\/]/).pop() || "db";
-      $("healthText").textContent = dbName + " · v" + (h.version || "?");
-      state.authRequired = !!h.auth_required;
-      if (state.authRequired) {
-        $("authBar").classList.remove("hidden");
-        $("apiKeyInput").value = getApiKey();
-      } else {
-        $("authBar").classList.add("hidden");
-      }
-    } catch (_) {
-      $("healthDot").className = "dot err";
-      $("healthText").textContent = "Disconnected";
-    }
-  }
-
-  function setSelectedKind(kind) {
-    state.selectedKind = kind || "constraint";
-    document.querySelectorAll("#typeSelector .type-btn").forEach((b) => {
-      b.classList.toggle("active", b.getAttribute("data-kind") === state.selectedKind);
-    });
-    updateBodyPlaceholder();
-  }
-
-  function enterEditMode(node) {
-    state.editingId = node.id;
-    setSelectedKind(node.kind || "constraint");
-    $("cardBody").value = node.content || "";
-    $("cardSummary").value = node.compact_text || "";
-    $("cardTags").value = Array.isArray(node.tags) ? node.tags.join(", ") : "";
-    $("cardPriority").value = String(node.priority || 0);
-    $("editBannerText").textContent = t("editingPrefix") + node.id;
-    $("editBanner").classList.add("show");
-    $("cancelEditBtn").style.display = "";
-    $("saveCardBtn").textContent = t("saveChanges");
-    $("cardBody").focus();
-  }
-
-  function exitEditMode() {
-    state.editingId = null;
-    $("cardBody").value = "";
-    $("cardSummary").value = "";
-    $("cardTags").value = "";
-    $("cardPriority").value = "0";
-    $("editBanner").classList.remove("show");
-    $("cancelEditBtn").style.display = "none";
-    $("saveCardBtn").textContent = t("saveCard");
-  }
-
-  function clearArchiveConfirm() {
-    clearTimeout(state.confirmArchiveTimer);
-    state.confirmArchiveTimer = null;
-    state.confirmArchiveId = null;
-  }
-
-  async function archiveCard(id) {
-    try {
-      await apiFetch("/v1/nodes/" + encodeURIComponent(id) + "/archive", {
-        method: "POST",
-        headers: makeHeaders(true),
-        body: JSON.stringify({})
-      });
-      if (state.editingId === id) exitEditMode();
-      clearArchiveConfirm();
-      showToast(t("archivedToast"), false);
-      await Promise.all([loadCards(), runCompile(), loadAudit()]);
-    } catch (e) {
-      showToast(String(e.message || e), true);
-    }
-  }
-
-  async function restoreCard(id) {
-    try {
-      await apiFetch("/v1/nodes/" + encodeURIComponent(id) + "/restore", {
-        method: "POST",
-        headers: makeHeaders(true),
-        body: JSON.stringify({})
-      });
-      showToast(t("restoredToast"), false);
-      await Promise.all([loadCards(), runCompile(), loadAudit()]);
-    } catch (e) {
-      showToast(String(e.message || e), true);
-    }
-  }
-
-  async function loadCards() {
-    const params = new URLSearchParams();
-    params.set("limit", "200");
-    params.set("status", state.filterStatus || "active");
-    if (state.filterKind) params.set("kind", state.filterKind);
-    const q = $("cardSearch").value.trim();
-    if (q) params.set("q", q);
-
-    const listEl = $("cardList");
-    try {
-      const nodes = await apiFetch("/v1/nodes?" + params.toString(), {
-        headers: makeHeaders(false)
-      });
-      $("cardCountBadge").textContent = String(nodes.length);
-      clearEl(listEl);
-
-      if (!nodes.length) {
-        const empty = makeEl("div", "empty-state");
-        empty.appendChild(makeEl("div", "", t("emptyTitle")));
-        if (state.filterStatus === "active" && !state.filterKind && !q) {
-          const sampleBtn = makeEl("button", "btn btn-sm btn-primary", t("loadSamples"));
-          sampleBtn.type = "button";
-          sampleBtn.addEventListener("click", loadSampleCards);
-          empty.appendChild(sampleBtn);
-        }
-        listEl.appendChild(empty);
-        return;
-      }
-
-      nodes.forEach((n) => {
-        const isArchived = n.status === "archived";
-        const card = makeEl("div", "card" + (isArchived ? " archived" : ""));
-        const top = makeEl("div", "card-top");
-        const left = makeEl("div", "toolbar");
-        const info = KIND_BADGE[n.kind] || { code: "C:", cls: "badge-default" };
-        left.appendChild(makeEl("span", "badge badge-mono " + info.cls, info.code + " " + n.kind));
-        if (isArchived) {
-          left.appendChild(makeEl("span", "badge badge-err", t("statusArchived")));
-        }
-        if (n.priority > 0) {
-          left.appendChild(makeEl("span", "badge badge-default", "P" + n.priority));
-        }
-        top.appendChild(left);
-
-        const actions = makeEl("div", "card-actions");
-        if (isArchived) {
-          const restoreBtn = makeEl("button", "btn btn-sm btn-primary", t("restoreBtn"));
-          restoreBtn.type = "button";
-          restoreBtn.addEventListener("click", () => restoreCard(n.id));
-          actions.appendChild(restoreBtn);
-        } else {
-          const editBtn = makeEl("button", "btn btn-sm", t("editBtn"));
-          editBtn.type = "button";
-          editBtn.addEventListener("click", () => {
-            clearArchiveConfirm();
-            enterEditMode(n);
-          });
-          actions.appendChild(editBtn);
-
-          const isConfirming = state.confirmArchiveId === n.id;
-          const archBtn = makeEl(
-            "button",
-            "btn btn-sm" + (isConfirming ? " btn-danger-confirm" : " btn-warn"),
-            isConfirming ? t("confirmArchiveBtn") : t("archiveBtn")
-          );
-          archBtn.type = "button";
-          archBtn.addEventListener("click", () => {
-            if (state.confirmArchiveId === n.id) {
-              archiveCard(n.id);
-            } else {
-              clearArchiveConfirm();
-              state.confirmArchiveId = n.id;
-              archBtn.textContent = t("confirmArchiveBtn");
-              archBtn.className = "btn btn-sm btn-danger-confirm";
-              state.confirmArchiveTimer = setTimeout(() => {
-                clearArchiveConfirm();
-                loadCards();
-              }, 3000);
-            }
-          });
-          actions.appendChild(archBtn);
-        }
-        top.appendChild(actions);
-        card.appendChild(top);
-
-        card.appendChild(makeEl("div", "card-content", n.content || n.title || ""));
-
-        if (n.compact_text) {
-          card.appendChild(makeEl("div", "card-summary", n.compact_text));
-        }
-
-        const footer = makeEl("div", "card-top");
-        const tagRow = makeEl("div", "toolbar");
-        if (Array.isArray(n.tags) && n.tags.length) {
-          n.tags.forEach((tag) => {
-            tagRow.appendChild(makeEl("span", "badge badge-default", "#" + tag));
-          });
-        }
-        footer.appendChild(tagRow);
-
-        const meta = makeEl("div", "card-meta");
-        meta.appendChild(makeEl("span", "badge badge-default", n.actor_id || "unknown"));
-        if (n.committed_at) {
-          const dt = new Date(n.committed_at);
-          const timeSpan = makeEl("span", "", isNaN(dt.getTime()) ? n.committed_at : dt.toLocaleString());
-          timeSpan.title = n.committed_at;
-          meta.appendChild(timeSpan);
-        }
-        footer.appendChild(meta);
-        card.appendChild(footer);
-
-        listEl.appendChild(card);
-      });
-    } catch (e) {
-      clearEl(listEl);
-      listEl.appendChild(makeEl("div", "err-text", String(e.message || e)));
-    }
-  }
-
-  async function saveCard() {
-    const content = $("cardBody").value.trim();
-    if (!content) {
-      showToast(t("needBody"), true);
-      $("cardBody").focus();
-      return;
-    }
-    const kind = state.selectedKind;
-    const summary = $("cardSummary").value.trim();
-    const tags = $("cardTags").value
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const priority = parseInt($("cardPriority").value, 10) || 0;
-    const title = summary || content.slice(0, 48);
-
-    try {
-      if (state.editingId) {
-        const editId = state.editingId;
-        await apiFetch("/v1/nodes/" + encodeURIComponent(editId), {
-          method: "PUT",
-          headers: makeHeaders(true),
-          body: JSON.stringify({
-            branch: "main",
-            kind,
-            title,
-            content,
-            tags,
-            priority,
-            compact_text: summary
-          })
-        });
-        exitEditMode();
-        showToast(t("updatedToast"), false);
-      } else {
-        const metadata = { priority };
-        if (summary) metadata.compact_text = summary;
-        await apiFetch("/v1/commit", {
-          method: "POST",
-          headers: makeHeaders(true),
-          body: JSON.stringify({
-            branch: "main",
-            message: "web-ui card commit",
-            upsert_nodes: [{
-              id: autoCardId(kind),
-              node_type: kind,
-              project: "default",
-              title,
-              content,
-              tags,
-              metadata
-            }]
-          })
-        });
-        $("cardBody").value = "";
-        $("cardSummary").value = "";
-        $("cardTags").value = "";
-        $("cardPriority").value = "0";
-        showToast(t("savedToast"), false);
-      }
-      await Promise.all([loadCards(), runCompile(), loadAudit()]);
-    } catch (e) {
-      showToast(String(e.message || e), true);
-    }
-  }
-
-  async function loadSampleCards() {
-    const samples = [
-      {
-        id: autoCardId("constraint"),
-        node_type: "constraint",
-        project: "default",
-        title: "Concise email tone",
-        content: "Keep customer-facing emails polite, clear, and under 120 words.",
-        tags: ["email", "tone"],
-        metadata: { compact_text: "Keep customer emails polite and under 120 words.", priority: 1 }
-      },
-      {
-        id: autoCardId("antipattern"),
-        node_type: "antipattern",
-        project: "default",
-        title: "No internal IDs",
-        content: "Never include internal ticket numbers or private staff notes in external replies.",
-        tags: ["email", "privacy"],
-        metadata: { compact_text: "Never expose internal ticket IDs in external replies.", priority: 2 }
-      },
-      {
-        id: autoCardId("exemplar"),
-        node_type: "exemplar",
-        project: "default",
-        title: "Delay update example",
-        content: "`Shipping delayed` => We apologize for the delay and will share an updated ETA by 5 PM.",
-        tags: ["email", "template"],
-        metadata: { compact_text: "`Shipping delayed` => Apologize and promise ETA by 5 PM.", priority: 0 }
-      }
-    ];
-    try {
-      await apiFetch("/v1/commit", {
-        method: "POST",
-        headers: makeHeaders(true),
-        body: JSON.stringify({
-          branch: "main",
-          message: "load sample cards",
-          upsert_nodes: samples
-        })
-      });
-      showToast(t("samplesLoaded"), false);
-      await Promise.all([loadCards(), runCompile(), loadAudit()]);
-    } catch (e) {
-      showToast(String(e.message || e), true);
-    }
-  }
-
-  async function runCompile() {
-    const style = $("compileStyle").value;
-    let profile = "compact";
-    let format = "dense";
-    if (style === "small_llm_md") { profile = "small_llm"; format = "markdown"; }
-    else if (style === "compact_xml") { profile = "compact"; format = "xml"; }
-
-    const maxTokens = parseInt($("tokenBudget").value, 10) || 300;
-    const query = $("compileQuery").value.trim();
-    const body = { profile, format, max_tokens: maxTokens };
-    if (query) body.query = query;
-
-    try {
-      const data = await apiFetch("/v1/compile", {
-        method: "POST",
-        headers: makeHeaders(true),
-        body: JSON.stringify(body)
-      });
-      const rendered = data.markdown || "";
-      state.compiledText = rendered;
-      $("compilePreview").textContent = rendered || t("emptyPreview");
-
-      const stats = data.stats || {};
-      const ms = typeof stats.compile_ms === "number" ? stats.compile_ms.toFixed(2) + " ms" : "-";
-      $("mTimeVal").textContent = ms;
-      $("mTokensVal").textContent = String(data.estimated_tokens ?? stats.estimated_tokens ?? "-");
-      $("mCardsVal").textContent = String((data.included_ids || []).length);
-      const fullHash = stats.prefix_hash || "";
-      $("mHashVal").textContent = fullHash ? fullHash.slice(0, 8) : "-";
-      $("mHashVal").title = fullHash;
-    } catch (e) {
-      $("compilePreview").textContent = String(e.message || e);
-    }
-  }
-
-  function scheduleCompile() {
-    clearTimeout(state.compileTimer);
-    state.compileTimer = setTimeout(runCompile, 250);
   }
 
   async function copyText(text) {
@@ -1422,13 +1012,602 @@
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
-    try {
-      document.execCommand("copy");
-      showToast(t("copied"), false);
-    } catch (e) {
-      showToast(String(e), true);
-    }
+    try { document.execCommand("copy"); showToast(t("copied"), false); } catch (_) {}
     document.body.removeChild(ta);
+  }
+
+  function autoCardId(kind) {
+    const prefix = { constraint: "c", antipattern: "ap", exemplar: "ex", fact: "f" }[kind] || "n";
+    return prefix + "-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return "-";
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? iso : d.toLocaleString();
+  }
+
+  function applyLang() {
+    document.documentElement.lang = state.lang;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.getAttribute("data-i18n"));
+    });
+    if (state.editingId) {
+      $("saveCardBtn").textContent = t("saveChanges");
+      $("editBannerText").textContent = t("editingPrefix") + state.editingId;
+    }
+    renderInspector();
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.getAttribute("data-tab") === tab));
+    document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + tab));
+    if (tab === "query") {
+      runStructuredQuery();
+      runCompileExplain();
+    } else if (tab === "schema") {
+      loadStats();
+      loadAudit();
+    } else {
+      loadExplorer();
+    }
+  }
+
+  async function loadHealth() {
+    try {
+      const h = await fetch("/health").then((r) => r.json());
+      $("healthDot").className = "dot ok";
+      const dbName = String(h.db || "").split(/[\\/]/).pop() || "db";
+      $("healthText").textContent = dbName + " · v" + (h.version || "?");
+      if (h.auth_required) {
+        $("authBar").classList.remove("hidden");
+        $("apiKeyInput").value = getApiKey();
+      } else {
+        $("authBar").classList.add("hidden");
+      }
+    } catch (_) {
+      $("healthDot").className = "dot err";
+      $("healthText").textContent = "Disconnected";
+    }
+  }
+
+  function sortRows(rows) {
+    const col = state.sortCol;
+    const mul = state.sortDir === "asc" ? 1 : -1;
+    return rows.slice().sort((a, b) => {
+      let va = a[col];
+      let vb = b[col];
+      if (col === "priority") {
+        va = Number(va || 0);
+        vb = Number(vb || 0);
+        return (va - vb) * mul || String(a.id).localeCompare(String(b.id));
+      }
+      return String(va || "").localeCompare(String(vb || "")) * mul;
+    });
+  }
+
+  function setSelectedKind(kind) {
+    state.selectedKind = kind || "constraint";
+    document.querySelectorAll("#typeSelector .type-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-kind") === state.selectedKind);
+    });
+  }
+
+  function openFormDrawer() { $("formDrawer").classList.add("open"); }
+  function closeFormDrawer() { $("formDrawer").classList.remove("open"); }
+
+  function enterEditMode(node) {
+    state.editingId = node.id;
+    setSelectedKind(node.kind || "constraint");
+    $("cardBody").value = node.content || "";
+    $("cardSummary").value = node.compact_text || "";
+    $("cardTags").value = Array.isArray(node.tags) ? node.tags.join(", ") : "";
+    $("cardPriority").value = String(node.priority || 0);
+    $("editBannerText").textContent = t("editingPrefix") + node.id;
+    $("editBanner").classList.add("show");
+    $("saveCardBtn").textContent = t("saveChanges");
+    openFormDrawer();
+    $("cardBody").focus();
+  }
+
+  function exitEditMode() {
+    state.editingId = null;
+    $("cardBody").value = "";
+    $("cardSummary").value = "";
+    $("cardTags").value = "";
+    $("cardPriority").value = "0";
+    $("editBanner").classList.remove("show");
+    $("saveCardBtn").textContent = t("saveCard");
+    closeFormDrawer();
+  }
+
+  function clearArchiveConfirm() {
+    clearTimeout(state.confirmArchiveTimer);
+    state.confirmArchiveTimer = null;
+    state.confirmArchiveId = null;
+  }
+
+  function makeActionButtons(n) {
+    const wrap = makeEl("div", "toolbar");
+    if (n.status === "archived") {
+      const rb = makeEl("button", "btn btn-sm btn-primary", t("restoreBtn"));
+      rb.type = "button";
+      rb.addEventListener("click", (ev) => { ev.stopPropagation(); restoreCard(n.id); });
+      wrap.appendChild(rb);
+    } else {
+      const eb = makeEl("button", "btn btn-sm", t("editBtn"));
+      eb.type = "button";
+      eb.addEventListener("click", (ev) => { ev.stopPropagation(); clearArchiveConfirm(); enterEditMode(n); });
+      wrap.appendChild(eb);
+
+      const isConf = state.confirmArchiveId === n.id;
+      const ab = makeEl("button", "btn btn-sm " + (isConf ? "btn-danger-confirm" : "btn-warn"), isConf ? t("confirmArchiveBtn") : t("archiveBtn"));
+      ab.type = "button";
+      ab.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (state.confirmArchiveId === n.id) {
+          archiveCard(n.id);
+        } else {
+          clearArchiveConfirm();
+          state.confirmArchiveId = n.id;
+          ab.textContent = t("confirmArchiveBtn");
+          ab.className = "btn btn-sm btn-danger-confirm";
+          state.confirmArchiveTimer = setTimeout(() => { clearArchiveConfirm(); renderExplorer(); }, 3000);
+        }
+      });
+      wrap.appendChild(ab);
+    }
+    return wrap;
+  }
+
+  function renderInspector() {
+    const host = $("inspectorBody");
+    clearEl(host);
+    const row = state.selectedRow;
+    if (!row) {
+      host.appendChild(makeEl("div", "panel-subtitle", t("inspectorEmpty")));
+      return;
+    }
+
+    const top = makeEl("div", "toolbar");
+    const ki = KIND_INFO[row.kind] || { code: "C:", cls: "badge-default" };
+    top.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + row.kind));
+    top.appendChild(makeEl("span", "badge " + (row.status === "archived" ? "badge-err" : "badge-ok"), row.status));
+    top.appendChild(makeEl("span", "badge badge-default mono", row.id));
+    host.appendChild(top);
+
+    host.appendChild(makeEl("div", "card-content", row.content || row.title || ""));
+    if (row.compact_text) host.appendChild(makeEl("div", "card-summary", row.compact_text));
+
+    const lineage = makeEl("div", "lineage-list");
+    const addLin = (label, actor, ts) => {
+      if (!actor && !ts) return;
+      const item = makeEl("div", "lineage-item");
+      item.appendChild(makeEl("span", "panel-subtitle", label));
+      item.appendChild(makeEl("span", "mono", (actor || "-") + " · " + fmtTime(ts)));
+      lineage.appendChild(item);
+    };
+    addLin("Created", row.created_by || row.actor_id, row.created_at || row.committed_at);
+    addLin("Last updated", row.actor_id, row.committed_at);
+    if (row.status === "archived") addLin("Archived", row.archived_by, row.archived_at);
+    host.appendChild(lineage);
+
+    const pre = makeEl("pre", "code-box", JSON.stringify(row, null, 2));
+    host.appendChild(pre);
+  }
+
+  function renderExplorer() {
+    const host = $("explorerListHost");
+    clearEl(host);
+    const rows = sortRows(state.explorerRows);
+
+    if (!rows.length) {
+      const empty = makeEl("div", "empty-state");
+      empty.appendChild(makeEl("div", "", t("emptyTitle")));
+      if (state.filterStatus === "active" && !state.filterKind && !$("cardSearch").value.trim()) {
+        const sb = makeEl("button", "btn btn-sm btn-primary", t("loadSamples"));
+        sb.type = "button";
+        sb.addEventListener("click", loadSampleCards);
+        empty.appendChild(sb);
+      }
+      host.appendChild(empty);
+      return;
+    }
+
+    if (state.viewMode === "cards") {
+      const grid = makeEl("div", "cards-grid");
+      rows.forEach((n) => {
+        const isSel = state.selectedRow && state.selectedRow.id === n.id;
+        const card = makeEl("div", "card" + (n.status === "archived" ? " archived" : "") + (isSel ? " selected" : ""));
+        card.addEventListener("click", () => { state.selectedRow = n; renderExplorer(); renderInspector(); });
+        const top = makeEl("div", "row-between");
+        const ki = KIND_INFO[n.kind] || { code: "C:", cls: "badge-default" };
+        top.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + n.kind));
+        top.appendChild(makeActionButtons(n));
+        card.appendChild(top);
+        card.appendChild(makeEl("div", "card-content", n.content || n.title || ""));
+        if (n.compact_text) card.appendChild(makeEl("div", "card-summary", n.compact_text));
+        const foot = makeEl("div", "toolbar");
+        foot.appendChild(makeEl("span", "badge badge-default mono", n.actor_id || "unknown"));
+        if (Array.isArray(n.tags)) n.tags.forEach((tg) => foot.appendChild(makeEl("span", "badge badge-default", "#" + tg)));
+        card.appendChild(foot);
+        grid.appendChild(card);
+      });
+      host.appendChild(grid);
+      return;
+    }
+
+    const wrap = makeEl("div", "table-wrap");
+    const table = makeEl("table", "data-table");
+    const thead = makeEl("thead");
+    const htr = makeEl("tr");
+    const cols = [
+      { key: "id", label: "ID", sortable: true },
+      { key: "kind", label: "Type", sortable: true },
+      { key: "title", label: "Title / Compact", sortable: false },
+      { key: "tags", label: "Tags", sortable: false },
+      { key: "priority", label: "Prio", sortable: true },
+      { key: "status", label: "Status", sortable: true },
+      { key: "actor_id", label: "Actor", sortable: true },
+      { key: "committed_at", label: "Updated", sortable: true },
+      { key: "actions", label: "Actions", sortable: false }
+    ];
+    cols.forEach((c) => {
+      const arrow = state.sortCol === c.key ? (state.sortDir === "asc" ? " ▲" : " ▼") : "";
+      const th = makeEl("th", c.sortable ? "sortable" : "", c.label + arrow);
+      if (c.sortable) {
+        th.addEventListener("click", () => {
+          if (state.sortCol === c.key) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+          else { state.sortCol = c.key; state.sortDir = c.key === "priority" ? "desc" : "asc"; }
+          renderExplorer();
+        });
+      }
+      htr.appendChild(th);
+    });
+    thead.appendChild(htr);
+    table.appendChild(thead);
+
+    const tbody = makeEl("tbody");
+    rows.forEach((n) => {
+      const isSel = state.selectedRow && state.selectedRow.id === n.id;
+      const tr = makeEl("tr", "clickable" + (n.status === "archived" ? " archived" : "") + (isSel ? " selected" : ""));
+      tr.addEventListener("click", () => { state.selectedRow = n; renderExplorer(); renderInspector(); });
+
+      tr.appendChild(makeEl("td", "mono", n.id));
+      const tdType = makeEl("td");
+      const ki = KIND_INFO[n.kind] || { code: "C:", cls: "badge-default" };
+      tdType.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code));
+      tr.appendChild(tdType);
+
+      const tdText = makeEl("td", "truncate-cell", n.compact_text || n.title || n.content || "");
+      tdText.title = n.content || "";
+      tr.appendChild(tdText);
+
+      tr.appendChild(makeEl("td", "mono", Array.isArray(n.tags) && n.tags.length ? n.tags.join(", ") : "-"));
+      tr.appendChild(makeEl("td", "mono", String(n.priority || 0)));
+
+      const tdSt = makeEl("td");
+      tdSt.appendChild(makeEl("span", "badge " + (n.status === "archived" ? "badge-err" : "badge-ok"), n.status));
+      tr.appendChild(tdSt);
+
+      tr.appendChild(makeEl("td", "mono", n.actor_id || "-"));
+      tr.appendChild(makeEl("td", "mono", n.committed_at ? n.committed_at.slice(0, 19).replace("T", " ") : "-"));
+
+      const tdAct = makeEl("td");
+      tdAct.appendChild(makeActionButtons(n));
+      tr.appendChild(tdAct);
+
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    host.appendChild(wrap);
+  }
+
+  async function loadExplorer() {
+    const params = new URLSearchParams();
+    params.set("limit", "200");
+    params.set("status", state.filterStatus);
+    if (state.filterKind) params.set("kind", state.filterKind);
+    const q = $("cardSearch").value.trim();
+    if (q) params.set("q", q);
+    try {
+      const nodes = await apiFetch("/v1/nodes?" + params.toString(), { headers: makeHeaders(false) });
+      state.explorerRows = nodes;
+      if (state.selectedRow) {
+        state.selectedRow = nodes.find((r) => r.id === state.selectedRow.id) || null;
+      }
+      renderExplorer();
+      renderInspector();
+    } catch (e) {
+      clearEl($("explorerListHost"));
+      $("explorerListHost").appendChild(makeEl("div", "err-text", String(e.message || e)));
+    }
+  }
+
+  async function saveCard() {
+    const content = $("cardBody").value.trim();
+    if (!content) { showToast(t("needBody"), true); $("cardBody").focus(); return; }
+    const kind = state.selectedKind;
+    const summary = $("cardSummary").value.trim();
+    const tags = $("cardTags").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const priority = parseInt($("cardPriority").value, 10) || 0;
+    const title = summary || content.slice(0, 48);
+    try {
+      if (state.editingId) {
+        await apiFetch("/v1/nodes/" + encodeURIComponent(state.editingId), {
+          method: "PUT",
+          headers: makeHeaders(true),
+          body: JSON.stringify({ branch: "main", kind, title, content, tags, priority, compact_text: summary })
+        });
+        exitEditMode();
+        showToast(t("updatedToast"), false);
+      } else {
+        const metadata = { priority };
+        if (summary) metadata.compact_text = summary;
+        await apiFetch("/v1/commit", {
+          method: "POST",
+          headers: makeHeaders(true),
+          body: JSON.stringify({
+            branch: "main",
+            message: "studio commit",
+            upsert_nodes: [{ id: autoCardId(kind), node_type: kind, project: "default", title, content, tags, metadata }]
+          })
+        });
+        exitEditMode();
+        showToast(t("savedToast"), false);
+      }
+      await loadExplorer();
+    } catch (e) { showToast(String(e.message || e), true); }
+  }
+
+  async function archiveCard(id) {
+    try {
+      await apiFetch("/v1/nodes/" + encodeURIComponent(id) + "/archive", {
+        method: "POST", headers: makeHeaders(true), body: JSON.stringify({})
+      });
+      if (state.editingId === id) exitEditMode();
+      clearArchiveConfirm();
+      showToast(t("archivedToast"), false);
+      await loadExplorer();
+    } catch (e) { showToast(String(e.message || e), true); }
+  }
+
+  async function restoreCard(id) {
+    try {
+      await apiFetch("/v1/nodes/" + encodeURIComponent(id) + "/restore", {
+        method: "POST", headers: makeHeaders(true), body: JSON.stringify({})
+      });
+      showToast(t("restoredToast"), false);
+      await loadExplorer();
+    } catch (e) { showToast(String(e.message || e), true); }
+  }
+
+  async function loadSampleCards() {
+    const samples = [
+      { id: autoCardId("constraint"), node_type: "constraint", project: "default", title: "Concise email tone", content: "Keep customer-facing emails polite, clear, and under 120 words.", tags: ["email", "tone"], metadata: { compact_text: "Keep customer emails polite and under 120 words.", priority: 1 } },
+      { id: autoCardId("antipattern"), node_type: "antipattern", project: "default", title: "No internal IDs", content: "Never include internal ticket numbers or private staff notes in external replies.", tags: ["email", "privacy"], metadata: { compact_text: "Never expose internal ticket IDs in external replies.", priority: 2 } },
+      { id: autoCardId("exemplar"), node_type: "exemplar", project: "default", title: "Delay update example", content: "`Shipping delayed` => We apologize for the delay and will share an updated ETA by 5 PM.", tags: ["email", "template"], metadata: { compact_text: "`Shipping delayed` => Apologize and promise ETA by 5 PM.", priority: 0 } }
+    ];
+    try {
+      await apiFetch("/v1/commit", {
+        method: "POST", headers: makeHeaders(true),
+        body: JSON.stringify({ branch: "main", message: "load samples", upsert_nodes: samples })
+      });
+      showToast(t("samplesLoaded"), false);
+      await loadExplorer();
+    } catch (e) { showToast(String(e.message || e), true); }
+  }
+
+  function downloadBlob(content, mime, filename) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function csvCell(v) {
+    const s = String(v === null || v === undefined ? "" : v);
+    return (s.includes(",") || s.includes("\"") || s.includes("\n")) ? "\"" + s.replace(/"/g, "\"\"") + "\"" : s;
+  }
+
+  async function runStructuredQuery() {
+    $("queryErr").textContent = "";
+    $("queryRowJson").style.display = "none";
+    const dsl = $("dslInput").value.trim();
+    try {
+      const data = await apiFetch("/v1/query", {
+        method: "POST",
+        headers: makeHeaders(true),
+        body: JSON.stringify({ query: dsl })
+      });
+      $("queryMetaText").textContent = "Matched: " + data.total_matched + " rows (showing " + data.returned + ") · " + data.query_ms + " ms";
+
+      const pRow = $("parsedFilterBadges");
+      clearEl(pRow);
+      const p = data.parsed || {};
+      pRow.appendChild(makeEl("span", "badge badge-default mono", "status=" + p.status));
+      if (Array.isArray(p.kinds) && p.kinds.length) pRow.appendChild(makeEl("span", "badge badge-constraint mono", "kinds=" + p.kinds.join(",")));
+      if (Array.isArray(p.tags) && p.tags.length) pRow.appendChild(makeEl("span", "badge badge-default mono", "tags=" + p.tags.join(",")));
+      if (p.actor) pRow.appendChild(makeEl("span", "badge badge-default mono", "actor=" + p.actor));
+      pRow.appendChild(makeEl("span", "badge badge-default mono", "sort=" + p.sort));
+
+      const wrap = $("queryResultWrap");
+      clearEl(wrap);
+      const table = makeEl("table", "data-table");
+      const thead = makeEl("thead");
+      const htr = makeEl("tr");
+      ["ID", "Type", "Status", "Priority", "Title / Compact", "Tags", "Actor"].forEach((h) => htr.appendChild(makeEl("th", "", h)));
+      thead.appendChild(htr);
+      table.appendChild(thead);
+      const tbody = makeEl("tbody");
+      (data.rows || []).forEach((r) => {
+        const tr = makeEl("tr", "clickable");
+        tr.addEventListener("click", () => {
+          $("queryRowJson").textContent = JSON.stringify(r, null, 2);
+          $("queryRowJson").style.display = "block";
+        });
+        tr.appendChild(makeEl("td", "mono", r.id));
+        const ki = KIND_INFO[r.kind] || { code: "C:", cls: "badge-default" };
+        const tdK = makeEl("td");
+        tdK.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + r.kind));
+        tr.appendChild(tdK);
+        const tdS = makeEl("td");
+        tdS.appendChild(makeEl("span", "badge " + (r.status === "archived" ? "badge-err" : "badge-ok"), r.status));
+        tr.appendChild(tdS);
+        tr.appendChild(makeEl("td", "mono", String(r.priority || 0)));
+        tr.appendChild(makeEl("td", "truncate-cell", r.compact_text || r.title || r.content || ""));
+        tr.appendChild(makeEl("td", "mono", Array.isArray(r.tags) ? r.tags.join(", ") : ""));
+        tr.appendChild(makeEl("td", "mono", r.actor_id || "-"));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+    } catch (e) {
+      $("queryErr").textContent = String(e.message || e);
+    }
+  }
+
+  function renderExplainTable() {
+    const tbody = $("explainBody");
+    clearEl(tbody);
+    const rows = state.explainRows.filter((e) => state.explainFilter === "all" || e.decision === state.explainFilter);
+    if (!rows.length) {
+      const tr = makeEl("tr");
+      const td = makeEl("td", "panel-subtitle", "No explain entries.");
+      td.colSpan = 9;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    rows.forEach((e) => {
+      const tr = makeEl("tr");
+      const tdD = makeEl("td");
+      tdD.appendChild(makeEl("span", "badge " + (e.decision === "included" ? "badge-ok" : "badge-err"), e.decision.toUpperCase()));
+      tr.appendChild(tdD);
+      tr.appendChild(makeEl("td", "mono", e.rank ? "#" + e.rank : "-"));
+      tr.appendChild(makeEl("td", "mono", e.id));
+      const ki = KIND_INFO[e.kind] || { code: "C:", cls: "badge-default" };
+      const tdK = makeEl("td");
+      tdK.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code));
+      tr.appendChild(tdK);
+      tr.appendChild(makeEl("td", "mono", String(e.priority || 0)));
+      tr.appendChild(makeEl("td", "mono", String(e.estimated_tokens || 0)));
+      tr.appendChild(makeEl("td", "mono", e.reason));
+      tr.appendChild(makeEl("td", "mono truncate-cell", e.detail || "-"));
+      tr.appendChild(makeEl("td", "mono", e.actor_id || "-"));
+      tbody.appendChild(tr);
+    });
+  }
+
+  async function runCompileExplain() {
+    const style = $("compileStyle").value;
+    let profile = "compact", format = "dense";
+    if (style === "small_llm_md") { profile = "small_llm"; format = "markdown"; }
+    else if (style === "compact_xml") { profile = "compact"; format = "xml"; }
+    const maxTokens = parseInt($("tokenBudget").value, 10) || 300;
+    const query = $("compileQuery").value.trim();
+    const body = { profile, format, max_tokens: maxTokens, include_explain: true };
+    if (query) body.query = query;
+
+    try {
+      const data = await apiFetch("/v1/compile", {
+        method: "POST",
+        headers: makeHeaders(true),
+        body: JSON.stringify(body)
+      });
+      state.compiledText = data.markdown || "";
+      $("compilePreview").textContent = state.compiledText || "(empty)";
+      const stats = data.stats || {};
+      $("mTimeVal").textContent = typeof stats.compile_ms === "number" ? stats.compile_ms.toFixed(2) + " ms" : "-";
+      $("mTokensVal").textContent = (data.estimated_tokens ?? 0) + " / " + maxTokens;
+      const explain = Array.isArray(data.explain) ? data.explain : [];
+      state.explainRows = explain;
+      const incCount = explain.filter((e) => e.decision === "included").length;
+      const excCount = explain.length - incCount;
+      $("mIncExcVal").textContent = incCount + " / " + excCount;
+
+      const hash = stats.prefix_hash || "";
+      $("mHashVal").textContent = hash ? hash.slice(0, 8) : "-";
+      $("mHashVal").title = hash;
+      const badge = $("cacheStabilityBadge");
+      if (state.lastPrefixHash === null) {
+        badge.className = "badge badge-default";
+        badge.textContent = "Baseline";
+      } else if (state.lastPrefixHash === hash) {
+        badge.className = "badge badge-ok";
+        badge.textContent = t("cacheStable");
+      } else {
+        badge.className = "badge badge-warn";
+        badge.textContent = t("hashChanged");
+        badge.title = "prev: " + state.lastPrefixHash;
+      }
+      state.lastPrefixHash = hash;
+      renderExplainTable();
+    } catch (e) {
+      $("compilePreview").textContent = String(e.message || e);
+    }
+  }
+
+  async function loadStats() {
+    try {
+      const s = await apiFetch("/v1/stats", { headers: makeHeaders(false) });
+      $("statsFileLabel").textContent = s.db_file + " · branch=" + s.branch + " (" + (s.branches || []).join(", ") + ")";
+
+      const mg = $("statsMetrics");
+      clearEl(mg);
+      const addM = (lbl, val) => {
+        const box = makeEl("div", "metric");
+        box.appendChild(makeEl("div", "metric-label", lbl));
+        box.appendChild(makeEl("div", "metric-val", String(val)));
+        mg.appendChild(box);
+      };
+      addM("DB Size", (s.db_size_bytes / 1024).toFixed(1) + " KB");
+      addM("Total Nodes", s.total_nodes);
+      addM("Active", s.active_nodes);
+      addM("Archived", s.archived_nodes);
+      addM("Audit Entries", s.audit_entry_count);
+
+      const bars = $("kindDistBars");
+      clearEl(bars);
+      const totalAct = Math.max(1, s.active_nodes || 0);
+      Object.entries(s.counts_by_kind || {}).forEach(([k, cnt]) => {
+        const row = makeEl("div", "bar-row");
+        row.appendChild(makeEl("span", "mono", k));
+        const track = makeEl("div", "bar-track");
+        const fill = makeEl("div", "bar-fill");
+        fill.style.width = Math.round((cnt / totalAct) * 100) + "%";
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(makeEl("span", "mono", String(cnt)));
+        bars.appendChild(row);
+      });
+
+      const actBox = $("topActorBadges");
+      clearEl(actBox);
+      (s.counts_by_actor || []).forEach((a) => {
+        actBox.appendChild(makeEl("span", "badge badge-default mono", a.actor_id + " (" + a.count + ")"));
+      });
+
+      const sb = $("schemaBody");
+      clearEl(sb);
+      (s.schema || []).forEach((item) => {
+        const tr = makeEl("tr");
+        tr.appendChild(makeEl("td", "mono", item.category));
+        tr.appendChild(makeEl("td", "mono", item.key));
+        tr.appendChild(makeEl("td", "mono", item.alias));
+        tr.appendChild(makeEl("td", "", item.description));
+        sb.appendChild(tr);
+      });
+    } catch (e) {
+      $("statsFileLabel").textContent = String(e.message || e);
+    }
   }
 
   async function loadAudit() {
@@ -1436,186 +1615,167 @@
     params.set("limit", "50");
     const op = $("auditOpFilter").value;
     if (op) params.set("op", op);
-    const actorFilter = $("auditActorFilter").value.trim();
-    if (actorFilter) params.set("actor_id", actorFilter);
-
+    const af = $("auditActorFilter").value.trim();
+    if (af) params.set("actor_id", af);
     try {
-      const rows = await apiFetch("/v1/audit?" + params.toString(), {
-        headers: makeHeaders(false)
-      });
-
-      // Actor summary chips (commit counts)
+      const rows = await apiFetch("/v1/audit?" + params.toString(), { headers: makeHeaders(false) });
       const counts = new Map();
       rows.forEach((r) => {
-        if (r.op === "commit") {
-          counts.set(r.actor_id, (counts.get(r.actor_id) || 0) + 1);
-        }
+        if (r.op !== "compile") counts.set(r.actor_id, (counts.get(r.actor_id) || 0) + 1);
       });
-      const chipRow = $("actorSummaryChips");
-      clearEl(chipRow);
+      const chips = $("actorSummaryChips");
+      clearEl(chips);
       counts.forEach((cnt, aid) => {
-        const chip = makeEl("button", "chip" + (actorFilter === aid ? " active" : ""), aid + " (" + cnt + ")");
+        const chip = makeEl("button", "chip" + (af === aid ? " active" : ""), aid + " (" + cnt + ")");
         chip.type = "button";
-        chip.addEventListener("click", () => {
-          $("auditActorFilter").value = actorFilter === aid ? "" : aid;
-          loadAudit();
-        });
-        chipRow.appendChild(chip);
+        chip.addEventListener("click", () => { $("auditActorFilter").value = af === aid ? "" : aid; loadAudit(); });
+        chips.appendChild(chip);
       });
 
       const tbody = $("auditBody");
       clearEl(tbody);
-      if (!rows.length) {
-        const tr = makeEl("tr");
-        const td = makeEl("td", "", t("noAudit"));
-        td.colSpan = 7;
-        tr.appendChild(td);
-        tbody.appendChild(tr);
-        return;
-      }
-
       rows.forEach((r) => {
         const tr = makeEl("tr");
-
-        const dt = new Date(r.ts);
-        const tdTime = makeEl("td", "mono", isNaN(dt.getTime()) ? r.ts : dt.toLocaleTimeString());
-        tdTime.title = r.ts;
-        tr.appendChild(tdTime);
-
-        const tdStatus = makeEl("td");
-        const ok = r.status === "ok";
-        tdStatus.appendChild(makeEl("span", "badge " + (ok ? "badge-ok" : "badge-err"), ok ? "OK" : "REJECTED"));
-        tr.appendChild(tdStatus);
-
-        const tdOp = makeEl("td");
-        const opCls = "badge badge-mono badge-op-" + (r.op || "compile");
-        tdOp.appendChild(makeEl("span", opCls, r.op));
-        tr.appendChild(tdOp);
-
-        const tdActor = makeEl("td");
-        tdActor.appendChild(makeEl("div", "mono", r.actor_id));
-        if (r.actor_type && r.actor_type !== "unknown") {
-          tdActor.appendChild(makeEl("span", "badge badge-default", r.actor_type));
-        }
-        tr.appendChild(tdActor);
-
+        const tdT = makeEl("td", "mono", fmtTime(r.ts));
+        tdT.title = r.ts;
+        tr.appendChild(tdT);
+        const tdS = makeEl("td");
+        tdS.appendChild(makeEl("span", "badge " + (r.status === "ok" ? "badge-ok" : "badge-err"), r.status === "ok" ? "OK" : "REJECTED"));
+        tr.appendChild(tdS);
+        const tdO = makeEl("td");
+        tdO.appendChild(makeEl("span", "badge badge-mono badge-op-" + (r.op || "compile"), r.op));
+        tr.appendChild(tdO);
+        tr.appendChild(makeEl("td", "mono", r.actor_id));
         tr.appendChild(makeEl("td", "mono", r.transport));
-
-        const tdDetail = makeEl("td", "mono");
-        if (r.prefix_hash) {
-          tdDetail.textContent = "hash=" + r.prefix_hash.slice(0, 8);
-          tdDetail.title = r.prefix_hash;
-        } else if (Array.isArray(r.node_ids) && r.node_ids.length) {
-          tdDetail.textContent = r.node_ids.join(", ");
-        } else {
-          tdDetail.textContent = "-";
-        }
-        if (r.error) {
-          tdDetail.appendChild(makeEl("div", "err-text", r.error));
-        }
-        tr.appendChild(tdDetail);
-
-        const lat = typeof r.latency_ms === "number" ? r.latency_ms.toFixed(2) + " ms" : "-";
-        tr.appendChild(makeEl("td", "mono", lat));
-
+        const tdD = makeEl("td", "mono", r.prefix_hash ? "hash=" + r.prefix_hash.slice(0, 8) : ((r.node_ids || []).join(", ") || "-"));
+        if (r.error) tdD.appendChild(makeEl("div", "err-text", r.error));
+        tr.appendChild(tdD);
+        tr.appendChild(makeEl("td", "mono", typeof r.latency_ms === "number" ? r.latency_ms.toFixed(2) + " ms" : "-"));
         tbody.appendChild(tr);
       });
-    } catch (e) {
-      const tbody = $("auditBody");
-      clearEl(tbody);
-      const tr = makeEl("tr");
-      const td = makeEl("td", "err-text", String(e.message || e));
-      td.colSpan = 7;
-      tr.appendChild(td);
-      tbody.appendChild(tr);
-    }
+    } catch (_) {}
   }
 
   function initEvents() {
-    const savedActor = localStorage.getItem("yoondb_actor_id") || "user:web-ui";
-    $("actorInput").value = savedActor;
-    $("actorInput").addEventListener("change", () => {
-      localStorage.setItem("yoondb_actor_id", getActorId());
-    });
+    $("actorInput").value = localStorage.getItem("yoondb_actor_id") || "user:web-ui";
+    $("actorInput").addEventListener("change", () => localStorage.setItem("yoondb_actor_id", getActorId()));
 
     $("langToggle").addEventListener("click", () => {
       state.lang = state.lang === "en" ? "ko" : "en";
       localStorage.setItem("yoondb_lang", state.lang);
       applyLang();
-      loadCards();
+      renderExplorer();
     });
 
     $("saveApiKeyBtn").addEventListener("click", () => {
       sessionStorage.setItem("yoondb_api_key", $("apiKeyInput").value.trim());
-      loadCards();
-      runCompile();
-      loadAudit();
+      switchTab(state.activeTab);
     });
 
-    document.querySelectorAll("#typeSelector .type-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll("#typeSelector .type-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        state.selectedKind = btn.getAttribute("data-kind") || "constraint";
-        updateBodyPlaceholder();
-      });
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
     });
 
-    $("saveCardBtn").addEventListener("click", saveCard);
-    $("cancelEditBtn").addEventListener("click", exitEditMode);
-    $("cancelEditBannerBtn").addEventListener("click", exitEditMode);
-
-    document.querySelectorAll("#statusChips .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        document.querySelectorAll("#statusChips .chip").forEach((c) => c.classList.remove("active"));
-        chip.classList.add("active");
-        state.filterStatus = chip.getAttribute("data-status") || "active";
+    document.querySelectorAll("#statusChips .chip").forEach((c) => {
+      c.addEventListener("click", () => {
+        document.querySelectorAll("#statusChips .chip").forEach((x) => x.classList.remove("active"));
+        c.classList.add("active");
+        state.filterStatus = c.getAttribute("data-status") || "active";
         clearArchiveConfirm();
-        loadCards();
+        loadExplorer();
       });
     });
 
-    document.querySelectorAll("#filterChips .chip").forEach((chip) => {
-      chip.addEventListener("click", () => {
-        document.querySelectorAll("#filterChips .chip").forEach((c) => c.classList.remove("active"));
-        chip.classList.add("active");
-        state.filterKind = chip.getAttribute("data-filter") || "";
-        loadCards();
+    document.querySelectorAll("#filterChips .chip").forEach((c) => {
+      c.addEventListener("click", () => {
+        document.querySelectorAll("#filterChips .chip").forEach((x) => x.classList.remove("active"));
+        c.classList.add("active");
+        state.filterKind = c.getAttribute("data-filter") || "";
+        loadExplorer();
+      });
+    });
+
+    document.querySelectorAll("#viewToggle .chip").forEach((c) => {
+      const m = c.getAttribute("data-view");
+      c.classList.toggle("active", m === state.viewMode);
+      c.addEventListener("click", () => {
+        state.viewMode = m;
+        localStorage.setItem("yoondb_view", m);
+        document.querySelectorAll("#viewToggle .chip").forEach((x) => x.classList.toggle("active", x.getAttribute("data-view") === m));
+        renderExplorer();
       });
     });
 
     $("cardSearch").addEventListener("input", () => {
       clearTimeout($("cardSearch")._t);
-      $("cardSearch")._t = setTimeout(loadCards, 200);
+      $("cardSearch")._t = setTimeout(loadExplorer, 200);
     });
 
-    $("compileQuery").addEventListener("input", scheduleCompile);
-    $("compileStyle").addEventListener("change", runCompile);
-    $("tokenBudget").addEventListener("input", () => {
-      $("tokenBudgetVal").textContent = $("tokenBudget").value;
-      scheduleCompile();
+    $("toggleFormBtn").addEventListener("click", () => {
+      if ($("formDrawer").classList.contains("open")) exitEditMode();
+      else openFormDrawer();
     });
-    $("compileNowBtn").addEventListener("click", runCompile);
+    $("cancelEditBtn").addEventListener("click", exitEditMode);
+    $("cancelEditBannerBtn").addEventListener("click", exitEditMode);
+    $("saveCardBtn").addEventListener("click", saveCard);
 
+    document.querySelectorAll("#typeSelector .type-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setSelectedKind(btn.getAttribute("data-kind")));
+    });
+
+    $("copyRowJsonBtn").addEventListener("click", () => {
+      if (state.selectedRow) copyText(JSON.stringify(state.selectedRow, null, 2));
+    });
+
+    $("exportJsonBtn").addEventListener("click", () => {
+      downloadBlob(JSON.stringify(state.explorerRows, null, 2), "application/json", "yoondb-nodes.json");
+    });
+
+    $("exportCsvBtn").addEventListener("click", () => {
+      const hdr = ["id", "kind", "status", "priority", "title", "content", "compact_text", "tags", "actor_id", "committed_at"];
+      const lines = [hdr.join(",")];
+      state.explorerRows.forEach((r) => {
+        lines.push([r.id, r.kind, r.status, r.priority, r.title, r.content, r.compact_text, (r.tags || []).join(";"), r.actor_id, r.committed_at].map(csvCell).join(","));
+      });
+      downloadBlob(lines.join("\n"), "text/csv;charset=utf-8", "yoondb-nodes.csv");
+    });
+
+    // Query & Explain
+    $("runQueryBtn").addEventListener("click", runStructuredQuery);
+    $("dslInput").addEventListener("keydown", (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { ev.preventDefault(); runStructuredQuery(); }
+    });
+    document.querySelectorAll("#queryPresets .chip").forEach((c) => {
+      c.addEventListener("click", () => { $("dslInput").value = c.getAttribute("data-dsl"); runStructuredQuery(); });
+    });
+
+    $("tokenBudget").addEventListener("input", () => { $("tokenBudgetVal").textContent = $("tokenBudget").value; });
+    $("compileExplainBtn").addEventListener("click", runCompileExplain);
     $("copyRawBtn").addEventListener("click", () => copyText(state.compiledText));
-    $("copyChatBtn").addEventListener("click", () => {
-      if (!state.compiledText) return;
-      copyText(t("copyPrefix") + state.compiledText);
+    $("copyChatBtn").addEventListener("click", () => { if (state.compiledText) copyText(t("copyPrefix") + state.compiledText); });
+
+    document.querySelectorAll("#explainFilterChips .chip").forEach((c) => {
+      c.addEventListener("click", () => {
+        document.querySelectorAll("#explainFilterChips .chip").forEach((x) => x.classList.remove("active"));
+        c.classList.add("active");
+        state.explainFilter = c.getAttribute("data-ef") || "all";
+        renderExplainTable();
+      });
     });
 
+    // Schema & Audit
+    $("refreshStatsBtn").addEventListener("click", loadStats);
+    $("auditRefreshBtn").addEventListener("click", loadAudit);
     $("auditOpFilter").addEventListener("change", loadAudit);
     $("auditActorFilter").addEventListener("input", () => {
       clearTimeout($("auditActorFilter")._t);
       $("auditActorFilter")._t = setTimeout(loadAudit, 200);
     });
-    $("auditRefreshBtn").addEventListener("click", loadAudit);
     $("auditAutoRefresh").addEventListener("change", () => {
       clearInterval(state.autoTimer);
       state.autoTimer = null;
       if ($("auditAutoRefresh").checked) {
-        state.autoTimer = setInterval(() => {
-          if (!document.hidden) loadAudit();
-        }, 5000);
+        state.autoTimer = setInterval(() => { if (!document.hidden && state.activeTab === "schema") loadAudit(); }, 5000);
       }
     });
   }
@@ -1624,9 +1784,8 @@
     applyLang();
     initEvents();
     await loadHealth();
-    await Promise.all([loadCards(), runCompile(), loadAudit()]);
+    await loadExplorer();
   }
-
   boot();
 })();
 </script>
