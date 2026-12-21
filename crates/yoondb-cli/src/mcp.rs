@@ -5,7 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use yoondb_core::{
-    render_diff_capsule, render_snapshot_capsule, CompileRequest, Edge, EmbedStatus, Node,
+    default_audit_log_path, render_diff_capsule, render_snapshot_capsule, rfc3339_utc_now,
+    ActorContext, ActorType, AuditLogger, AuditRecord, CompileRequest, Edge, EmbedStatus, Node,
     NodeStatus, NodeType, QueryIr, TxMutation, YoonDb,
 };
 use yoondb_embed::{
@@ -71,6 +72,12 @@ struct CommitArgs {
     branch: String,
     #[serde(default)]
     message: String,
+    #[serde(default)]
+    actor_id: Option<String>,
+    #[serde(default)]
+    actor_type: Option<ActorType>,
+    #[serde(default)]
+    session_id: Option<String>,
     #[serde(default)]
     upsert_nodes: Vec<NodeArg>,
     #[serde(default)]
@@ -238,17 +245,66 @@ pub fn handle_stdio<R: BufRead, W: Write>(
 
 pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String, String> {
     match name {
-        "ydb_commit" => {
+        "ydb_commit" | "ydb_commit_node" => {
+            let started = std::time::Instant::now();
+            let normalized = if name == "ydb_commit_node" {
+                let branch = args.get("branch").cloned().unwrap_or_else(|| json!("main"));
+                let message = args.get("message").cloned().unwrap_or_else(|| json!(""));
+                let actor_id = args.get("actor_id").cloned();
+                let actor_type = args.get("actor_type").cloned();
+                let session_id = args.get("session_id").cloned();
+                let node_obj = args.get("node").cloned().unwrap_or_else(|| args.clone());
+                let mut payload = json!({
+                    "branch": branch,
+                    "message": message,
+                    "upsert_nodes": [node_obj],
+                });
+                if let Some(m) = payload.as_object_mut() {
+                    if let Some(v) = actor_id {
+                        m.insert("actor_id".to_string(), v);
+                    }
+                    if let Some(v) = actor_type {
+                        m.insert("actor_type".to_string(), v);
+                    }
+                    if let Some(v) = session_id {
+                        m.insert("session_id".to_string(), v);
+                    }
+                }
+                payload
+            } else {
+                args
+            };
             let parsed: CommitArgs =
-                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+                serde_json::from_value(normalized).map_err(|e| format!("invalid arguments: {e}"))?;
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
+            let ts_rfc3339 = rfc3339_utc_now();
 
+            let env_actor = std::env::var("YOONDB_ACTOR_ID")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let raw_actor = parsed
+                .actor_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or(env_actor.as_deref())
+                .unwrap_or("mcp-stdio");
+            let actor = ActorContext::new(
+                raw_actor,
+                parsed.actor_type.unwrap_or(ActorType::Unknown),
+                parsed.session_id.clone(),
+                "mcp-stdio",
+            )?;
+
+            let mut node_ids = Vec::with_capacity(parsed.upsert_nodes.len());
             let mut mutations = Vec::new();
             for n in parsed.upsert_nodes {
-                mutations.push(TxMutation::UpsertNode(Node {
+                node_ids.push(n.id.clone());
+                let mut node = Node {
                     id: n.id,
                     node_type: n.node_type,
                     status: n.status,
@@ -259,7 +315,9 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
                     metadata: n.metadata.unwrap_or_else(|| json!({})),
                     embed_status: EmbedStatus::Pending,
                     updated_at_ms: now,
-                }));
+                };
+                actor.stamp_node_metadata(&mut node, &ts_rfc3339);
+                mutations.push(TxMutation::UpsertNode(node));
             }
             for id in parsed.delete_nodes {
                 mutations.push(TxMutation::DeleteNode(id));
@@ -271,11 +329,58 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
                 mutations.push(TxMutation::DeleteEdge(id));
             }
 
+            let node_count = node_ids.len();
             let mut db = YoonDb::open(&cfg.db_path).map_err(|e| e.to_string())?;
-            let commit_id = db
-                .commit(&parsed.branch, parsed.message, mutations)
-                .map_err(|e| e.to_string())?;
-            Ok(json!({ "commit_id": commit_id, "branch": parsed.branch }).to_string())
+            let commit_res = db.commit(&parsed.branch, parsed.message, mutations);
+            let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let logger = AuditLogger::open(default_audit_log_path(&cfg.db_path)).ok();
+            match commit_res {
+                Ok(commit_id) => {
+                    if let Some(log) = logger {
+                        let _ = log.log(&AuditRecord {
+                            ts: ts_rfc3339,
+                            op: "commit".to_string(),
+                            transport: actor.transport.clone(),
+                            actor_id: actor.actor_id.clone(),
+                            actor_type: actor.actor_type,
+                            session_id: actor.session_id.clone(),
+                            node_ids: node_ids.clone(),
+                            node_count,
+                            prefix_hash: None,
+                            status: "ok".to_string(),
+                            error: None,
+                            latency_ms,
+                        });
+                    }
+                    Ok(json!({
+                        "commit_id": commit_id,
+                        "branch": parsed.branch,
+                        "node_ids": node_ids,
+                        "actor_id": actor.actor_id
+                    })
+                    .to_string())
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    if let Some(log) = logger {
+                        let _ = log.log(&AuditRecord {
+                            ts: ts_rfc3339,
+                            op: "commit".to_string(),
+                            transport: actor.transport.clone(),
+                            actor_id: actor.actor_id.clone(),
+                            actor_type: actor.actor_type,
+                            session_id: actor.session_id.clone(),
+                            node_ids,
+                            node_count,
+                            prefix_hash: None,
+                            status: "error".to_string(),
+                            error: Some(msg.clone()),
+                            latency_ms,
+                        });
+                    }
+                    Err(msg)
+                }
+            }
         }
         "ydb_branch" => {
             let parsed: BranchArgs =
@@ -347,20 +452,39 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
     }
 }
 
-fn tool_definitions() -> Value {
+pub fn tool_definitions() -> Value {
     json!([
         {
             "name": "ydb_commit",
-            "description": "Atomically commit node/edge mutations to a YoonDB branch.",
+            "description": "Atomically commit node/edge mutations to a YoonDB branch. Include actor_id and actor_type for audit attribution.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "branch": { "type": "string", "default": "main" },
                     "message": { "type": "string" },
+                    "actor_id": { "type": "string", "description": "Unique agent or model identifier (e.g. claude-code:sonnet-4, ollama:gemma4:31b)" },
+                    "actor_type": { "type": "string", "enum": ["agent", "model", "user", "service", "unknown"], "default": "unknown" },
+                    "session_id": { "type": "string" },
                     "upsert_nodes": { "type": "array" },
                     "delete_nodes": { "type": "array", "items": { "type": "string" } },
                     "upsert_edges": { "type": "array" },
                     "delete_edges": { "type": "array", "items": { "type": "string" } }
+                }
+            }
+        },
+        {
+            "name": "ydb_commit_node",
+            "description": "Commit a single node with required actor_id attribution for audit logging.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["node"],
+                "properties": {
+                    "branch": { "type": "string", "default": "main" },
+                    "message": { "type": "string" },
+                    "actor_id": { "type": "string", "description": "Unique agent or model identifier (e.g. claude-code:sonnet-4, ollama:gemma4:31b)" },
+                    "actor_type": { "type": "string", "enum": ["agent", "model", "user", "service", "unknown"], "default": "unknown" },
+                    "session_id": { "type": "string" },
+                    "node": { "type": "object" }
                 }
             }
         },

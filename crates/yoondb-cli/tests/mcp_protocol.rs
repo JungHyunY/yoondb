@@ -41,7 +41,7 @@ fn mcp_stdio_initialize_commit_query_and_capsule() {
     // notification 1건은 무응답 -> 총 5개 응답
     assert_eq!(lines.len(), 5);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "yoondb");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 7);
     assert_eq!(lines[2]["result"]["isError"], false);
 
     let query_text = lines[3]["result"]["content"][0]["text"].as_str().unwrap();
@@ -52,4 +52,5 @@ fn mcp_stdio_initialize_commit_query_and_capsule() {
     assert!(capsule_text.contains("MCP Native"));
 
     let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(yoondb_core::default_audit_log_path(&path));
 }
