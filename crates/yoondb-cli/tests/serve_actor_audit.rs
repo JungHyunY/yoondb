@@ -248,10 +248,10 @@ async fn serve_mcp_http_records_agent_id() {
     let (base, lock, handle) = spawn_test_server(db_path.clone(), None).await;
     let url = format!("{base}/mcp");
 
-    // 1. initialize with clientInfo
+    // 1. initialize with clientInfo and capture Mcp-Session-Id
     let u1 = url.clone();
-    let init_resp: Value = tokio::task::spawn_blocking(move || {
-        ureq::post(&u1)
+    let (session_id, init_resp): (String, Value) = tokio::task::spawn_blocking(move || {
+        let resp = ureq::post(&u1)
             .send_json(json!({
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -260,18 +260,23 @@ async fn serve_mcp_http_records_agent_id() {
                     "clientInfo": { "name": "claude-code", "version": "1.2.3" }
                 }
             }))
-            .unwrap()
-            .into_json()
-            .unwrap()
+            .unwrap();
+        let sid = resp
+            .header("mcp-session-id")
+            .expect("missing Mcp-Session-Id header")
+            .to_string();
+        (sid, resp.into_json().unwrap())
     })
     .await
     .unwrap();
     assert_eq!(init_resp["result"]["serverInfo"]["name"], "yoondb");
 
-    // 2. ydb_commit_node uses clientInfo as fallback actor_id
+    // 2. ydb_commit_node uses session's clientInfo as fallback actor_id
     let u2 = url.clone();
+    let sid2 = session_id.clone();
     let commit_resp: Value = tokio::task::spawn_blocking(move || {
         ureq::post(&u2)
+            .set("Mcp-Session-Id", &sid2)
             .send_json(json!({
                 "jsonrpc": "2.0",
                 "id": 2,
@@ -300,8 +305,10 @@ async fn serve_mcp_http_records_agent_id() {
 
     // 3. ydb_compile_context over MCP HTTP
     let u3 = url.clone();
+    let sid3 = session_id.clone();
     let compile_resp: Value = tokio::task::spawn_blocking(move || {
         ureq::post(&u3)
+            .set("Mcp-Session-Id", &sid3)
             .send_json(json!({
                 "jsonrpc": "2.0",
                 "id": 3,
@@ -407,6 +414,189 @@ async fn serve_non_loopback_requires_api_key() {
     .unwrap()
     .unwrap();
     assert_eq!(authed.status(), 200);
+
+    handle.abort();
+    drop(lock);
+    cleanup(&db_path);
+}
+
+#[tokio::test]
+async fn serve_mcp_http_isolates_concurrent_sessions() {
+    let db_path = temp_db_path("mcp_isolate");
+    let (base, lock, handle) = spawn_test_server(db_path.clone(), None).await;
+    let url = format!("{base}/mcp");
+
+    // Initialize client A (cursor/1.0)
+    let ua = url.clone();
+    let sid_a = tokio::task::spawn_blocking(move || {
+        ureq::post(&ua)
+            .send_json(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "clientInfo": { "name": "cursor", "version": "1.0" } }
+            }))
+            .unwrap()
+            .header("mcp-session-id")
+            .unwrap()
+            .to_string()
+    })
+    .await
+    .unwrap();
+
+    // Initialize client B (n8n/2.0) AFTER A
+    let ub = url.clone();
+    let sid_b = tokio::task::spawn_blocking(move || {
+        ureq::post(&ub)
+            .send_json(json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "initialize",
+                "params": { "clientInfo": { "name": "n8n", "version": "2.0" } }
+            }))
+            .unwrap()
+            .header("mcp-session-id")
+            .unwrap()
+            .to_string()
+    })
+    .await
+    .unwrap();
+    assert_ne!(sid_a, sid_b);
+
+    // Client A commits with sid_a -> must be attributed to cursor/1.0
+    let uca = url.clone();
+    let sa = sid_a.clone();
+    let resp_a: Value = tokio::task::spawn_blocking(move || {
+        ureq::post(&uca)
+            .set("Mcp-Session-Id", &sa)
+            .send_json(json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "ydb_commit_node",
+                    "arguments": {
+                        "branch": "main",
+                        "node": { "id": "node-a", "node_type": "fact", "project": "iso", "title": "A", "content": "From A" }
+                    }
+                }
+            }))
+            .unwrap()
+            .into_json()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(resp_a["result"]["isError"], false);
+
+    // Client B commits with sid_b -> must be attributed to n8n/2.0
+    let ucb = url.clone();
+    let sb = sid_b.clone();
+    let resp_b: Value = tokio::task::spawn_blocking(move || {
+        ureq::post(&ucb)
+            .set("Mcp-Session-Id", &sb)
+            .send_json(json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "ydb_commit_node",
+                    "arguments": {
+                        "branch": "main",
+                        "node": { "id": "node-b", "node_type": "fact", "project": "iso", "title": "B", "content": "From B" }
+                    }
+                }
+            }))
+            .unwrap()
+            .into_json()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(resp_b["result"]["isError"], false);
+
+    // Request WITHOUT Mcp-Session-Id and WITHOUT actor_id must NOT inherit B's clientInfo
+    let u_anon = url.clone();
+    let resp_anon: Value = tokio::task::spawn_blocking(move || {
+        ureq::post(&u_anon)
+            .send_json(json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "ydb_commit_node",
+                    "arguments": {
+                        "branch": "main",
+                        "node": { "id": "node-x", "node_type": "fact", "project": "iso", "title": "X", "content": "No session" }
+                    }
+                }
+            }))
+            .unwrap()
+            .into_json()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(resp_anon["error"]["code"], -32602);
+
+    // Verify DELETE /mcp clears session cleanly
+    let u_del = url.clone();
+    let sa_del = sid_a.clone();
+    let del_status = tokio::task::spawn_blocking(move || {
+        ureq::request("DELETE", &u_del)
+            .set("Mcp-Session-Id", &sa_del)
+            .call()
+            .unwrap()
+            .status()
+    })
+    .await
+    .unwrap();
+    assert_eq!(del_status, 204);
+
+    // Verify audit records
+    let u_audit = format!("{base}/v1/audit?limit=10");
+    let entries: Value = tokio::task::spawn_blocking(move || {
+        ureq::get(&u_audit).call().unwrap().into_json().unwrap()
+    })
+    .await
+    .unwrap();
+    let arr = entries.as_array().unwrap();
+    assert_eq!(arr.len(), 3);
+    assert_eq!(arr[0]["status"], "error");
+    assert_eq!(arr[1]["actor_id"], "n8n/2.0");
+    assert_eq!(arr[2]["actor_id"], "cursor/1.0");
+
+    handle.abort();
+    let _ = handle.await;
+    drop(lock);
+
+    let db = YoonDb::open(&db_path).unwrap();
+    let snap = db.snapshot_branch("main").unwrap();
+    assert_eq!(snap.nodes.get("node-a").unwrap().metadata["actor_id"], "cursor/1.0");
+    assert_eq!(snap.nodes.get("node-b").unwrap().metadata["actor_id"], "n8n/2.0");
+
+    cleanup(&db_path);
+}
+
+#[tokio::test]
+async fn serve_rejects_non_json_content_type_on_commit() {
+    let db_path = temp_db_path("non_json_ct");
+    let (base, lock, handle) = spawn_test_server(db_path.clone(), None).await;
+
+    let url = format!("{base}/v1/commit");
+    let res = tokio::task::spawn_blocking(move || {
+        ureq::post(&url)
+            .set("Content-Type", "text/plain")
+            .set("X-YoonDB-Actor-Id", "user:csrf-test")
+            .send_string(r#"{"branch":"main","upsert_nodes":[]}"#)
+    })
+    .await
+    .unwrap();
+
+    match res {
+        Err(ureq::Error::Status(code, _)) => assert!(code == 415 || code == 400, "unexpected HTTP {code}"),
+        other => panic!("expected 415/400 for text/plain, got: {other:?}"),
+    }
 
     handle.abort();
     drop(lock);

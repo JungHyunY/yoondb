@@ -3,6 +3,7 @@ use std::fs::{File, OpenOptions};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -139,6 +140,27 @@ pub struct ServeConfig {
     pub embedder: Option<EmbedderSpec>,
 }
 
+pub const MAX_MCP_SESSIONS: usize = 512;
+const MCP_SESSION_HEADER: &str = "mcp-session-id";
+static MCP_SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug, Clone)]
+pub struct McpSessionEntry {
+    pub client_info: String,
+    pub last_used: Instant,
+}
+
+fn generate_mcp_session_id() -> String {
+    let seq = MCP_SESSION_SEQ.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let pid = std::process::id() as u64;
+    let mixed = nanos ^ (pid.rotate_left(17)) ^ (seq.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    format!("{mixed:016x}{seq:08x}")
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub db: Arc<RwLock<YoonDb>>,
@@ -148,7 +170,7 @@ pub struct AppState {
     pub allow_anonymous_writes: bool,
     pub no_ui: bool,
     pub embedder: Option<EmbedderSpec>,
-    pub mcp_client_info: Arc<RwLock<Option<String>>>,
+    pub mcp_sessions: Arc<RwLock<HashMap<String, McpSessionEntry>>>,
 }
 
 impl AppState {
@@ -174,7 +196,7 @@ impl AppState {
             allow_anonymous_writes: cfg.allow_anonymous_writes,
             no_ui: cfg.no_ui,
             embedder: cfg.embedder.clone(),
-            mcp_client_info: Arc::new(RwLock::new(None)),
+            mcp_sessions: Arc::new(RwLock::new(HashMap::new())),
         };
         Ok((state, lock))
     }
@@ -186,7 +208,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/compile", post(handle_compile))
         .route("/v1/nodes", get(handle_nodes))
         .route("/v1/audit", get(handle_audit))
-        .route("/mcp", post(handle_mcp))
+        .route("/mcp", post(handle_mcp).delete(handle_mcp_delete))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             bearer_auth_middleware,
@@ -825,6 +847,17 @@ async fn handle_audit(
     }
 }
 
+async fn handle_mcp_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Some(sid) = header_str(&headers, MCP_SESSION_HEADER) {
+        let mut guard = state.mcp_sessions.write().await;
+        guard.remove(sid);
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 async fn handle_mcp(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -837,8 +870,11 @@ async fn handle_mcp(
         .unwrap_or_default();
     let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
 
+    let mut issued_session_id: Option<String> = None;
+
     let resp = match method {
         "initialize" => {
+            let sid = generate_mcp_session_id();
             if let Some(ci) = params.get("clientInfo").and_then(|v| v.as_object()) {
                 let name = ci
                     .get("name")
@@ -856,10 +892,26 @@ async fn handle_mcp(
                     } else {
                         format!("{name}/{ver}")
                     };
-                    let mut guard = state.mcp_client_info.write().await;
-                    *guard = Some(info);
+                    let mut guard = state.mcp_sessions.write().await;
+                    if guard.len() >= MAX_MCP_SESSIONS {
+                        if let Some(oldest_key) = guard
+                            .iter()
+                            .min_by_key(|(_, entry)| entry.last_used)
+                            .map(|(k, _)| k.clone())
+                        {
+                            guard.remove(&oldest_key);
+                        }
+                    }
+                    guard.insert(
+                        sid.clone(),
+                        McpSessionEntry {
+                            client_info: info,
+                            last_used: Instant::now(),
+                        },
+                    );
                 }
             }
+            issued_session_id = Some(sid);
             json!({
                 "jsonrpc": "2.0",
                 "id": id,
@@ -885,7 +937,15 @@ async fn handle_mcp(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let stored_client = state.mcp_client_info.read().await.clone();
+            let stored_client = if let Some(sid) = header_str(&headers, MCP_SESSION_HEADER) {
+                let mut guard = state.mcp_sessions.write().await;
+                guard.get_mut(sid).map(|entry| {
+                    entry.last_used = Instant::now();
+                    entry.client_info.clone()
+                })
+            } else {
+                None
+            };
             match dispatch_mcp_http(&state, name, args, &headers, stored_client.as_deref()).await {
                 Ok(text) => json!({
                     "jsonrpc": "2.0",
@@ -917,6 +977,19 @@ async fn handle_mcp(
         }),
     };
 
+    if let Some(sid) = issued_session_id {
+        if let Ok(hdr_val) = axum::http::HeaderValue::from_str(&sid) {
+            return (
+                StatusCode::OK,
+                [(
+                    axum::http::header::HeaderName::from_static(MCP_SESSION_HEADER),
+                    hdr_val,
+                )],
+                Json(resp),
+            )
+                .into_response();
+        }
+    }
     (StatusCode::OK, Json(resp)).into_response()
 }
 
