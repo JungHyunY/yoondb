@@ -8,19 +8,21 @@ use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
-use axum::extract::{Query, Request, State};
+use axum::extract::{Path as AxumPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::RwLock;
 use yoondb_core::{
-    default_audit_log_path, default_lock_path, render_diff_capsule, render_snapshot_capsule,
-    rfc3339_utc_now, ActorContext, ActorType, AuditLogger, AuditRecord, CompileRequest, Edge,
-    EmbedStatus, Node, NodeStatus, NodeType, QueryIr, TxMutation, YoonDb,
+    default_audit_log_path, default_lock_path, effective_node_status, is_node_archived,
+    preserve_creation_metadata, render_diff_capsule, render_snapshot_capsule, rfc3339_utc_now,
+    stamp_archive_metadata, stamp_restore_metadata, ActorContext, ActorType, AuditLogger,
+    AuditRecord, CompileRequest, Edge, EmbedStatus, Node, NodeStatus, NodeType, QueryIr,
+    TxMutation, YoonDb, NODE_STATUS_ACTIVE, NODE_STATUS_ARCHIVED,
 };
 
 use crate::mcp::{tool_definitions, EmbedderSpec, McpConfig};
@@ -207,6 +209,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/commit", post(handle_commit))
         .route("/v1/compile", post(handle_compile))
         .route("/v1/nodes", get(handle_nodes))
+        .route("/v1/nodes/{id}", put(handle_update_node))
+        .route("/v1/nodes/{id}/archive", post(handle_archive_node))
+        .route("/v1/nodes/{id}/restore", post(handle_restore_node))
         .route("/v1/audit", get(handle_audit))
         .route("/mcp", post(handle_mcp).delete(handle_mcp_delete))
         .route_layer(middleware::from_fn_with_state(
@@ -326,6 +331,77 @@ async fn handle_health(State(state): State<AppState>) -> Json<Value> {
     }))
 }
 
+fn node_to_api_json(node: &Node) -> Value {
+    let kind_str = serde_json::to_value(node.node_type)
+        .ok()
+        .and_then(|v| v.as_str().map(ToOwned::to_owned))
+        .unwrap_or_else(|| "note".to_string());
+    let status_str = effective_node_status(node);
+    let priority = node
+        .metadata
+        .get("priority")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let compact_text = node
+        .metadata
+        .get("compact_text")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let actor_id = node
+        .metadata
+        .get("actor_id")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let actor_type = node
+        .metadata
+        .get("actor_type")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let committed_at = node
+        .metadata
+        .get("committed_at")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let created_by = node
+        .metadata
+        .get("created_by")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let created_at = node
+        .metadata
+        .get("created_at")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let archived_at = node
+        .metadata
+        .get("archived_at")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+    let archived_by = node
+        .metadata
+        .get("archived_by")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned);
+
+    json!({
+        "id": node.id,
+        "kind": kind_str,
+        "status": status_str,
+        "title": node.title,
+        "content": node.content,
+        "tags": node.tags,
+        "priority": priority,
+        "compact_text": compact_text,
+        "actor_id": actor_id,
+        "actor_type": actor_type,
+        "committed_at": committed_at,
+        "created_by": created_by,
+        "created_at": created_at,
+        "archived_at": archived_at,
+        "archived_by": archived_by,
+    })
+}
+
 async fn handle_nodes(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
@@ -335,6 +411,21 @@ async fn handle_nodes(
         .map(String::as_str)
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("main");
+    let status_filter = params
+        .get("status")
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| NODE_STATUS_ACTIVE.to_string());
+    if !matches!(
+        status_filter.as_str(),
+        NODE_STATUS_ACTIVE | NODE_STATUS_ARCHIVED | "all"
+    ) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("invalid status filter '{status_filter}': expected active, archived, or all") })),
+        )
+            .into_response();
+    }
     let kind_filter = params
         .get("kind")
         .map(|s| s.trim().to_ascii_lowercase())
@@ -375,6 +466,10 @@ async fn handle_nodes(
 
     let mut items: Vec<(i64, u64, String, Value)> = Vec::new();
     for node in snap.nodes.into_values() {
+        let eff_status = effective_node_status(&node);
+        if status_filter != "all" && eff_status != status_filter.as_str() {
+            continue;
+        }
         let kind_str = serde_json::to_value(node.node_type)
             .ok()
             .and_then(|v| v.as_str().map(ToOwned::to_owned))
@@ -410,40 +505,365 @@ async fn handle_nodes(
             .get("priority")
             .and_then(|v| v.as_i64())
             .unwrap_or(0);
-        let actor_id = node
-            .metadata
-            .get("actor_id")
-            .and_then(|v| v.as_str())
-            .map(ToOwned::to_owned);
-        let actor_type = node
-            .metadata
-            .get("actor_type")
-            .and_then(|v| v.as_str())
-            .map(ToOwned::to_owned);
-        let committed_at = node
-            .metadata
-            .get("committed_at")
-            .and_then(|v| v.as_str())
-            .map(ToOwned::to_owned);
-
-        let val = json!({
-            "id": node.id,
-            "kind": kind_str,
-            "title": node.title,
-            "content": node.content,
-            "tags": node.tags,
-            "priority": priority,
-            "compact_text": compact_text,
-            "actor_id": actor_id,
-            "actor_type": actor_type,
-            "committed_at": committed_at,
-        });
+        let val = node_to_api_json(&node);
         items.push((priority, node.updated_at_ms, node.id, val));
     }
 
     items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)));
     let out: Vec<Value> = items.into_iter().take(limit).map(|(_, _, _, v)| v).collect();
     (StatusCode::OK, Json(out)).into_response()
+}
+
+#[derive(Deserialize)]
+struct UpdateNodeRequest {
+    #[serde(default = "default_branch")]
+    branch: String,
+    #[serde(default)]
+    kind: Option<NodeType>,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    tags: Option<Vec<String>>,
+    #[serde(default)]
+    priority: Option<i64>,
+    #[serde(default)]
+    compact_text: Option<String>,
+    #[serde(default)]
+    actor_id: Option<String>,
+    #[serde(default)]
+    actor_type: Option<ActorType>,
+    #[serde(default)]
+    session_id: Option<String>,
+}
+
+async fn handle_update_node(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+    Json(parsed): Json<UpdateNodeRequest>,
+) -> Response {
+    let started = Instant::now();
+    let actor = match resolve_actor_context(
+        parsed.actor_id.as_deref(),
+        parsed.actor_type,
+        parsed.session_id.as_deref(),
+        &headers,
+        None,
+        "http",
+        true,
+        state.allow_anonymous_writes,
+    ) {
+        Ok(a) => a,
+        Err(err_msg) => {
+            let _ = state.audit.log(&AuditRecord {
+                ts: rfc3339_utc_now(),
+                op: "update".to_string(),
+                transport: "http".to_string(),
+                actor_id: "<missing>".to_string(),
+                actor_type: ActorType::Unknown,
+                session_id: header_str(&headers, "x-yoondb-session-id").map(ToOwned::to_owned),
+                node_ids: vec![id],
+                node_count: 1,
+                prefix_hash: None,
+                status: "error".to_string(),
+                error: Some(err_msg.clone()),
+                latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+            });
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": err_msg }))).into_response();
+        }
+    };
+
+    let ts_rfc3339 = rfc3339_utc_now();
+    let updated_ms = now_ms();
+    let result = {
+        let mut db = state.db.write().await;
+        let existing = match db.snapshot_branch(&parsed.branch) {
+            Ok(snap) => snap.nodes.get(&id).cloned(),
+            Err(_) => None,
+        };
+        let Some(prev_node) = existing else {
+            let err_msg = format!("node not found: {id}");
+            let _ = state.audit.log(&AuditRecord {
+                ts: ts_rfc3339,
+                op: "update".to_string(),
+                transport: actor.transport.clone(),
+                actor_id: actor.actor_id.clone(),
+                actor_type: actor.actor_type,
+                session_id: actor.session_id.clone(),
+                node_ids: vec![id],
+                node_count: 0,
+                prefix_hash: None,
+                status: "error".to_string(),
+                error: Some(err_msg.clone()),
+                latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+            });
+            return (StatusCode::NOT_FOUND, Json(json!({ "error": err_msg }))).into_response();
+        };
+
+        let mut node = prev_node.clone();
+        if let Some(k) = parsed.kind {
+            node.node_type = k;
+        }
+        if let Some(t) = parsed.title {
+            node.title = t;
+        }
+        if let Some(c) = parsed.content {
+            node.content = c;
+        }
+        if let Some(tags) = parsed.tags {
+            node.tags = tags;
+        }
+        if !node.metadata.is_object() {
+            node.metadata = json!({});
+        }
+        if let Some(obj) = node.metadata.as_object_mut() {
+            if let Some(p) = parsed.priority {
+                obj.insert("priority".to_string(), json!(p));
+            }
+            if let Some(ct) = parsed.compact_text {
+                if ct.trim().is_empty() {
+                    obj.remove("compact_text");
+                } else {
+                    obj.insert("compact_text".to_string(), Value::String(ct.trim().to_string()));
+                }
+            }
+        }
+        preserve_creation_metadata(&prev_node.metadata, &mut node);
+        actor.stamp_node_metadata(&mut node, &ts_rfc3339);
+        node.updated_at_ms = updated_ms;
+        node.embed_status = EmbedStatus::Pending;
+
+        let commit_res = db.commit(
+            &parsed.branch,
+            format!("update node {id}"),
+            vec![TxMutation::UpsertNode(node.clone())],
+        );
+        commit_res.map(|_| node)
+    };
+
+    let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
+    match result {
+        Ok(updated_node) => {
+            let _ = state.audit.log(&AuditRecord {
+                ts: ts_rfc3339,
+                op: "update".to_string(),
+                transport: actor.transport.clone(),
+                actor_id: actor.actor_id.clone(),
+                actor_type: actor.actor_type,
+                session_id: actor.session_id.clone(),
+                node_ids: vec![id],
+                node_count: 1,
+                prefix_hash: None,
+                status: "ok".to_string(),
+                error: None,
+                latency_ms,
+            });
+            (StatusCode::OK, Json(node_to_api_json(&updated_node))).into_response()
+        }
+        Err(e) => {
+            let err_msg = e.to_string();
+            let _ = state.audit.log(&AuditRecord {
+                ts: ts_rfc3339,
+                op: "update".to_string(),
+                transport: actor.transport.clone(),
+                actor_id: actor.actor_id.clone(),
+                actor_type: actor.actor_type,
+                session_id: actor.session_id.clone(),
+                node_ids: vec![id],
+                node_count: 0,
+                prefix_hash: None,
+                status: "error".to_string(),
+                error: Some(err_msg.clone()),
+                latency_ms,
+            });
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": err_msg })),
+            )
+                .into_response()
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct ArchiveRestoreRequest {
+    #[serde(default = "default_branch")]
+    branch: String,
+    #[serde(default)]
+    actor_id: Option<String>,
+    #[serde(default)]
+    actor_type: Option<ActorType>,
+    #[serde(default)]
+    session_id: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn handle_archive_node(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+    Json(parsed): Json<ArchiveRestoreRequest>,
+) -> Response {
+    handle_status_transition(state, id, headers, parsed, true).await
+}
+
+async fn handle_restore_node(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    headers: HeaderMap,
+    Json(parsed): Json<ArchiveRestoreRequest>,
+) -> Response {
+    handle_status_transition(state, id, headers, parsed, false).await
+}
+
+async fn handle_status_transition(
+    state: AppState,
+    id: String,
+    headers: HeaderMap,
+    parsed: ArchiveRestoreRequest,
+    to_archived: bool,
+) -> Response {
+    let started = Instant::now();
+    let op_name = if to_archived { "archive" } else { "restore" };
+    let target_status = if to_archived {
+        NODE_STATUS_ARCHIVED
+    } else {
+        NODE_STATUS_ACTIVE
+    };
+
+    let actor = match resolve_actor_context(
+        parsed.actor_id.as_deref(),
+        parsed.actor_type,
+        parsed.session_id.as_deref(),
+        &headers,
+        None,
+        "http",
+        true,
+        state.allow_anonymous_writes,
+    ) {
+        Ok(a) => a,
+        Err(err_msg) => {
+            let _ = state.audit.log(&AuditRecord {
+                ts: rfc3339_utc_now(),
+                op: op_name.to_string(),
+                transport: "http".to_string(),
+                actor_id: "<missing>".to_string(),
+                actor_type: ActorType::Unknown,
+                session_id: header_str(&headers, "x-yoondb-session-id").map(ToOwned::to_owned),
+                node_ids: vec![id],
+                node_count: 1,
+                prefix_hash: None,
+                status: "error".to_string(),
+                error: Some(err_msg.clone()),
+                latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+            });
+            return (StatusCode::BAD_REQUEST, Json(json!({ "error": err_msg }))).into_response();
+        }
+    };
+
+    let ts_rfc3339 = rfc3339_utc_now();
+    let updated_ms = now_ms();
+
+    let transition_res = {
+        let mut db = state.db.write().await;
+        let existing = match db.snapshot_branch(&parsed.branch) {
+            Ok(snap) => snap.nodes.get(&id).cloned(),
+            Err(_) => None,
+        };
+        let Some(mut node) = existing else {
+            let err_msg = format!("node not found: {id}");
+            let _ = state.audit.log(&AuditRecord {
+                ts: ts_rfc3339,
+                op: op_name.to_string(),
+                transport: actor.transport.clone(),
+                actor_id: actor.actor_id.clone(),
+                actor_type: actor.actor_type,
+                session_id: actor.session_id.clone(),
+                node_ids: vec![id],
+                node_count: 0,
+                prefix_hash: None,
+                status: "error".to_string(),
+                error: Some(err_msg.clone()),
+                latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+            });
+            return (StatusCode::NOT_FOUND, Json(json!({ "error": err_msg }))).into_response();
+        };
+
+        let already_archived = node.status == NodeStatus::Archived || is_node_archived(&node.metadata);
+        if (to_archived && already_archived) || (!to_archived && !already_archived) {
+            Ok(false)
+        } else {
+            if to_archived {
+                stamp_archive_metadata(&mut node, &actor, &ts_rfc3339, parsed.reason.as_deref());
+            } else {
+                stamp_restore_metadata(&mut node, &actor, &ts_rfc3339);
+            }
+            node.updated_at_ms = updated_ms;
+            db.commit(
+                &parsed.branch,
+                format!("{op_name} node {id}"),
+                vec![TxMutation::UpsertNode(node)],
+            )
+            .map(|_| true)
+        }
+    };
+
+    let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
+    match transition_res {
+        Ok(changed) => {
+            if changed {
+                let _ = state.audit.log(&AuditRecord {
+                    ts: ts_rfc3339,
+                    op: op_name.to_string(),
+                    transport: actor.transport.clone(),
+                    actor_id: actor.actor_id.clone(),
+                    actor_type: actor.actor_type,
+                    session_id: actor.session_id.clone(),
+                    node_ids: vec![id.clone()],
+                    node_count: 1,
+                    prefix_hash: None,
+                    status: "ok".to_string(),
+                    error: None,
+                    latency_ms,
+                });
+            }
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "id": id,
+                    "status": target_status,
+                    "changed": changed,
+                    "actor_id": actor.actor_id,
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => {
+            let err_msg = e.to_string();
+            let _ = state.audit.log(&AuditRecord {
+                ts: ts_rfc3339,
+                op: op_name.to_string(),
+                transport: actor.transport.clone(),
+                actor_id: actor.actor_id.clone(),
+                actor_type: actor.actor_type,
+                session_id: actor.session_id.clone(),
+                node_ids: vec![id],
+                node_count: 0,
+                prefix_hash: None,
+                status: "error".to_string(),
+                error: Some(err_msg.clone()),
+                latency_ms,
+            });
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": err_msg })),
+            )
+                .into_response()
+        }
+    }
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

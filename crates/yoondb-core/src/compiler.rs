@@ -260,7 +260,7 @@ pub fn compile_context_from_state(
     let mut active_nodes: HashMap<String, (u64, Node)> = HashMap::new();
     for (id, &lsn) in state_nodes {
         if let Some(node) = nodes_by_lsn.get(&lsn) {
-            if node.status == NodeStatus::Active {
+            if node.status == NodeStatus::Active && !crate::audit::is_node_archived(&node.metadata) {
                 active_nodes.insert(id.clone(), (lsn, node.clone()));
             }
         }

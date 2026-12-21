@@ -35,6 +35,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       pypi_version: ${{ steps.meta.outputs.pypi_version }}
+      cargo_version: ${{ steps.cargo_guard.outputs.cargo_version }}
       is_dry_run: ${{ steps.meta.outputs.is_dry_run }}
       skip_macos: ${{ steps.meta.outputs.skip_macos }}
       matrix_json: ${{ steps.meta.outputs.matrix_json }}
@@ -105,24 +106,30 @@ jobs:
               fh.write(f"matrix_json={json.dumps(matrix)}\n")
           EOF
 
-      - name: Guard Cargo.toml version on non-dry-run release
-        if: steps.meta.outputs.is_dry_run == 'false'
+      - name: Check Cargo.toml version parity (Fail-Fast gate)
+        id: cargo_guard
         shell: bash
         env:
           REL_VER: ${{ steps.meta.outputs.version }}
+          IS_DRY_RUN: ${{ steps.meta.outputs.is_dry_run }}
         run: |
           python3 - <<'EOF'
-          import os, tomllib
-          cli_toml = tomllib.load(open("crates/yoondb-cli/Cargo.toml", "rb"))
-          pkg_ver = cli_toml["package"]["version"]
-          if isinstance(pkg_ver, dict) and pkg_ver.get("workspace"):
-              root_toml = tomllib.load(open("Cargo.toml", "rb"))
-              cargo_ver = root_toml["workspace"]["package"]["version"]
-          else:
-              cargo_ver = pkg_ver
+          import os, sys, tomllib
+          root_toml = tomllib.load(open("Cargo.toml", "rb"))
+          cargo_ver = root_toml["workspace"]["package"]["version"]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"cargo_version={cargo_ver}\n")
           rel_ver = os.environ["REL_VER"]
-          assert cargo_ver == rel_ver, f"Version mismatch: Cargo={cargo_ver} != Release={rel_ver}"
-          print(f"Verified Cargo version == Release version == {cargo_ver}")
+          is_dry = os.environ["IS_DRY_RUN"]
+          if cargo_ver != rel_ver:
+              msg = f"Version mismatch: Cargo.toml ({cargo_ver}) != release version ({rel_ver}). Bump Cargo.toml before tagging."
+              if is_dry == "true":
+                  print(f"::warning::{msg}")
+              else:
+                  print(f"::error::{msg}")
+                  sys.exit(1)
+          else:
+              print(f"Verified Cargo.toml version == release version == {cargo_ver}")
           EOF
 
   build:
@@ -609,6 +616,8 @@ jobs:
         shell: bash
         env:
           VER: ${{ needs.resolve-version.outputs.version }}
+          CARGO_VER: ${{ needs.resolve-version.outputs.cargo_version }}
+          IS_DRY_RUN: ${{ needs.resolve-version.outputs.is_dry_run }}
         run: |
           UNAME_S=$(uname -s)
           UNAME_M=$(uname -m)
@@ -638,7 +647,18 @@ jobs:
           npm init -y >/dev/null
           npm install "$GITHUB_WORKSPACE/dist/npm/$HOST_PKG" "$GITHUB_WORKSPACE/dist/npm/$ROOT_PKG"
           ls -la node_modules/.bin
-          ./node_modules/.bin/yoondb --version
+          BIN_VER="$(./node_modules/.bin/yoondb --version)"
+          echo "Binary version: $BIN_VER"
+          if [ "$IS_DRY_RUN" != "true" ]; then
+            if ! echo "$BIN_VER" | grep -q "yoondb ${VER}"; then
+              echo "::error::Binary version mismatch: expected 'yoondb ${VER}', got '${BIN_VER}'"
+              exit 1
+            fi
+          else
+            if ! echo "$BIN_VER" | grep -q "yoondb ${CARGO_VER}"; then
+              echo "::warning::Dry-run binary version '${BIN_VER}' != Cargo.toml '${CARGO_VER}'"
+            fi
+          fi
           ./node_modules/.bin/yoondb --help
           npm exec --no -- yoondb --version
           node -e '

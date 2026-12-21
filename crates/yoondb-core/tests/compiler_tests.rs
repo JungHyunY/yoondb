@@ -719,3 +719,103 @@ fn compact_preserves_db_write_boolean_within_node_cap() {
     assert!(res.stats.compile_ms >= 0.0);
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn compiler_excludes_archived_nodes_and_restores_them() {
+    let db_path = temp_db_path("archived_filter");
+    let _ = std::fs::remove_file(&db_path);
+    let mut db = YoonDb::open(&db_path).unwrap();
+
+    // Seed 2 active nodes (one without metadata.status for backward compat)
+    db.commit(
+        "main",
+        "seed active",
+        vec![
+            TxMutation::UpsertNode(make_node_meta(
+                "c-keep",
+                NodeType::Constraint,
+                "app",
+                "Keep Rule",
+                "Always use UTC timestamps.",
+                vec!["time"],
+                json!({}),
+            )),
+            TxMutation::UpsertNode(make_node_meta(
+                "c-arch",
+                NodeType::Constraint,
+                "app",
+                "Archive Rule",
+                "Deprecated legacy formatting rule.",
+                vec!["legacy"],
+                json!({}),
+            )),
+        ],
+    )
+    .unwrap();
+
+    let before = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("app".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(before.included_ids.contains(&"c-keep".to_string()));
+    assert!(before.included_ids.contains(&"c-arch".to_string()));
+
+    // Archive via metadata.status = "archived" while keeping NodeStatus::Active to verify metadata filter directly
+    db.commit(
+        "main",
+        "archive metadata",
+        vec![TxMutation::UpsertNode(make_node_meta(
+            "c-arch",
+            NodeType::Constraint,
+            "app",
+            "Archive Rule",
+            "Deprecated legacy formatting rule.",
+            vec!["legacy"],
+            json!({ "status": "archived" }),
+        ))],
+    )
+    .unwrap();
+
+    let archived = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("app".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(archived.included_ids.contains(&"c-keep".to_string()));
+    assert!(!archived.included_ids.contains(&"c-arch".to_string()));
+    assert!(!archived.markdown.contains("Deprecated legacy"));
+    assert_ne!(before.stats.prefix_hash, archived.stats.prefix_hash);
+
+    // Restore to metadata.status = "active"
+    db.commit(
+        "main",
+        "restore metadata",
+        vec![TxMutation::UpsertNode(make_node_meta(
+            "c-arch",
+            NodeType::Constraint,
+            "app",
+            "Archive Rule",
+            "Deprecated legacy formatting rule.",
+            vec!["legacy"],
+            json!({ "status": "active" }),
+        ))],
+    )
+    .unwrap();
+
+    let restored = db
+        .compile_context(&CompileRequest {
+            profile: CompileProfile::Compact,
+            project: Some("app".to_string()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(restored.included_ids.contains(&"c-arch".to_string()));
+    assert_eq!(before.stats.prefix_hash, restored.stats.prefix_hash);
+
+    let _ = std::fs::remove_file(&db_path);
+}

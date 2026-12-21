@@ -11,9 +11,10 @@ pub mod superblock;
 pub mod vector;
 
 pub use audit::{
-    default_audit_log_path, default_lock_path, format_unix_secs_rfc3339, read_audit_file,
-    rfc3339_utc_now, sanitize_actor_id, ActorContext, ActorType, AuditLogger, AuditRecord,
-    MAX_ACTOR_ID_LEN,
+    default_audit_log_path, default_lock_path, effective_node_status, format_unix_secs_rfc3339,
+    is_node_archived, preserve_creation_metadata, read_audit_file, rfc3339_utc_now,
+    sanitize_actor_id, stamp_archive_metadata, stamp_restore_metadata, ActorContext, ActorType,
+    AuditLogger, AuditRecord, MAX_ACTOR_ID_LEN, NODE_STATUS_ACTIVE, NODE_STATUS_ARCHIVED,
 };
 pub use capsule::{render_diff_capsule, render_snapshot_capsule};
 pub use compiler::{

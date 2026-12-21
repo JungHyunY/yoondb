@@ -308,6 +308,46 @@
   .badge-fact, .badge-default { background: var(--fact-bg); color: var(--fact-fg); border-color: var(--fact-border); }
   .badge-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
   .badge-err { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+  .badge-op-commit { background: var(--accent-soft); color: var(--accent); border-color: #bfdbfe; }
+  .badge-op-update { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+  .badge-op-archive { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+  .badge-op-restore { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+  .badge-op-compile { background: var(--fact-bg); color: var(--fact-fg); border-color: var(--fact-border); }
+  .edit-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: var(--warn-bg);
+    border: 1px solid var(--warn-border);
+    color: var(--warn-fg);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .edit-banner.show { display: flex; }
+  .card.archived {
+    background: var(--surface-subtle);
+    opacity: 0.78;
+  }
+  .btn-warn {
+    background: var(--warn-bg);
+    border-color: var(--warn-border);
+    color: var(--warn-fg);
+  }
+  .btn-warn:hover { background: #fef3c7; }
+  .btn-danger-confirm {
+    background: var(--err-fg);
+    border-color: var(--err-fg);
+    color: #fff;
+  }
+  .btn-danger-confirm:hover { background: #991b1b; }
+  .card-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
   .card-list {
     display: flex;
     flex-direction: column;
@@ -496,6 +536,10 @@
           <span class="badge badge-default" id="cardCountBadge">0</span>
         </div>
         <div class="panel-body">
+          <div class="edit-banner" id="editBanner">
+            <span id="editBannerText">Editing:</span>
+            <button type="button" class="btn btn-sm" id="cancelEditBannerBtn">Cancel</button>
+          </div>
           <div class="type-grid" id="typeSelector">
             <button type="button" class="type-btn active" data-kind="constraint">
               <span class="type-code">R:</span>
@@ -543,20 +587,29 @@
 
           <div class="row-between">
             <span class="hint" id="autoIdHint">Card ID is generated automatically.</span>
-            <button type="button" class="btn btn-primary" id="saveCardBtn">Save Card</button>
+            <div class="toolbar">
+              <button type="button" class="btn" id="cancelEditBtn" style="display: none;">Cancel</button>
+              <button type="button" class="btn btn-primary" id="saveCardBtn">Save Card</button>
+            </div>
           </div>
 
           <hr class="divider">
 
           <div class="row-between">
-            <div class="toolbar" id="filterChips">
-              <button type="button" class="chip active" data-filter="">All</button>
-              <button type="button" class="chip" data-filter="constraint">R:</button>
-              <button type="button" class="chip" data-filter="antipattern">X:</button>
-              <button type="button" class="chip" data-filter="exemplar">E:</button>
-              <button type="button" class="chip" data-filter="fact">C:</button>
+            <div class="toolbar" id="statusChips">
+              <button type="button" class="chip active" data-status="active" data-i18n="statusActive">Active</button>
+              <button type="button" class="chip" data-status="archived" data-i18n="statusArchived">Archived</button>
+              <button type="button" class="chip" data-status="all" data-i18n="statusAll">All</button>
             </div>
             <input type="text" class="input input-compact" id="cardSearch" placeholder="Search cards...">
+          </div>
+
+          <div class="toolbar" id="filterChips">
+            <button type="button" class="chip active" data-filter="">All</button>
+            <button type="button" class="chip" data-filter="constraint">R:</button>
+            <button type="button" class="chip" data-filter="antipattern">X:</button>
+            <button type="button" class="chip" data-filter="exemplar">E:</button>
+            <button type="button" class="chip" data-filter="fact">C:</button>
           </div>
 
           <div class="card-list" id="cardList"></div>
@@ -633,9 +686,12 @@
           <div class="panel-subtitle" id="panelCSub">Track which user, agent, or model wrote or read rules.</div>
         </div>
         <div class="toolbar">
-          <select class="select" id="auditOpFilter" style="width: 110px; padding: 4px 8px;">
+          <select class="select" id="auditOpFilter" style="width: 118px; padding: 4px 8px;">
             <option value="">All Ops</option>
             <option value="commit">commit</option>
+            <option value="update">update</option>
+            <option value="archive">archive</option>
+            <option value="restore">restore</option>
             <option value="compile">compile</option>
           </select>
           <input type="text" class="input input-compact" id="auditActorFilter" placeholder="Filter Actor ID">
@@ -700,6 +756,19 @@
       prioCritical: "Critical",
       autoIdHint: "Card ID is generated automatically.",
       saveCard: "Save Card",
+      saveChanges: "Save Changes",
+      cancel: "Cancel",
+      editingPrefix: "Editing: ",
+      editBtn: "Edit",
+      archiveBtn: "Archive",
+      confirmArchiveBtn: "Confirm Archive?",
+      restoreBtn: "Restore",
+      statusActive: "Active",
+      statusArchived: "Archived",
+      statusAll: "All",
+      updatedToast: "Card updated.",
+      archivedToast: "Card archived.",
+      restoredToast: "Card restored.",
       searchPlaceholder: "Search cards...",
       emptyTitle: "No rule cards yet.",
       loadSamples: "Load 3 Sample Cards",
@@ -766,6 +835,19 @@
       prioCritical: "긴급",
       autoIdHint: "카드 ID는 자동으로 생성됩니다.",
       saveCard: "카드 저장",
+      saveChanges: "변경 저장",
+      cancel: "취소",
+      editingPrefix: "수정 중: ",
+      editBtn: "수정",
+      archiveBtn: "비활성화",
+      confirmArchiveBtn: "정말 비활성화?",
+      restoreBtn: "복구",
+      statusActive: "활성",
+      statusArchived: "비활성",
+      statusAll: "전체",
+      updatedToast: "카드가 수정되었습니다.",
+      archivedToast: "카드가 비활성화되었습니다.",
+      restoredToast: "카드가 복구되었습니다.",
       searchPlaceholder: "카드 검색...",
       emptyTitle: "저장된 규칙 카드가 없습니다.",
       loadSamples: "샘플 카드 3개 불러오기",
@@ -820,6 +902,10 @@
     lang: localStorage.getItem("yoondb_lang") === "ko" ? "ko" : "en",
     selectedKind: "constraint",
     filterKind: "",
+    filterStatus: "active",
+    editingId: null,
+    confirmArchiveId: null,
+    confirmArchiveTimer: null,
     compiledText: "",
     authRequired: false,
     autoTimer: null,
@@ -919,7 +1005,12 @@
     $("tagsLabel").textContent = t("tagsLabel");
     $("priorityLabel").textContent = t("priorityLabel");
     $("autoIdHint").textContent = t("autoIdHint");
-    $("saveCardBtn").textContent = t("saveCard");
+    $("saveCardBtn").textContent = state.editingId ? t("saveChanges") : t("saveCard");
+    $("cancelEditBtn").textContent = t("cancel");
+    $("cancelEditBannerBtn").textContent = t("cancel");
+    if (state.editingId) {
+      $("editBannerText").textContent = t("editingPrefix") + state.editingId;
+    }
     $("cardSearch").placeholder = t("searchPlaceholder");
     $("queryLabel").textContent = t("queryLabel");
     $("compileQuery").placeholder = t("queryPlaceholder");
@@ -975,9 +1066,79 @@
     }
   }
 
+  function setSelectedKind(kind) {
+    state.selectedKind = kind || "constraint";
+    document.querySelectorAll("#typeSelector .type-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-kind") === state.selectedKind);
+    });
+    updateBodyPlaceholder();
+  }
+
+  function enterEditMode(node) {
+    state.editingId = node.id;
+    setSelectedKind(node.kind || "constraint");
+    $("cardBody").value = node.content || "";
+    $("cardSummary").value = node.compact_text || "";
+    $("cardTags").value = Array.isArray(node.tags) ? node.tags.join(", ") : "";
+    $("cardPriority").value = String(node.priority || 0);
+    $("editBannerText").textContent = t("editingPrefix") + node.id;
+    $("editBanner").classList.add("show");
+    $("cancelEditBtn").style.display = "";
+    $("saveCardBtn").textContent = t("saveChanges");
+    $("cardBody").focus();
+  }
+
+  function exitEditMode() {
+    state.editingId = null;
+    $("cardBody").value = "";
+    $("cardSummary").value = "";
+    $("cardTags").value = "";
+    $("cardPriority").value = "0";
+    $("editBanner").classList.remove("show");
+    $("cancelEditBtn").style.display = "none";
+    $("saveCardBtn").textContent = t("saveCard");
+  }
+
+  function clearArchiveConfirm() {
+    clearTimeout(state.confirmArchiveTimer);
+    state.confirmArchiveTimer = null;
+    state.confirmArchiveId = null;
+  }
+
+  async function archiveCard(id) {
+    try {
+      await apiFetch("/v1/nodes/" + encodeURIComponent(id) + "/archive", {
+        method: "POST",
+        headers: makeHeaders(true),
+        body: JSON.stringify({})
+      });
+      if (state.editingId === id) exitEditMode();
+      clearArchiveConfirm();
+      showToast(t("archivedToast"), false);
+      await Promise.all([loadCards(), runCompile(), loadAudit()]);
+    } catch (e) {
+      showToast(String(e.message || e), true);
+    }
+  }
+
+  async function restoreCard(id) {
+    try {
+      await apiFetch("/v1/nodes/" + encodeURIComponent(id) + "/restore", {
+        method: "POST",
+        headers: makeHeaders(true),
+        body: JSON.stringify({})
+      });
+      showToast(t("restoredToast"), false);
+      await Promise.all([loadCards(), runCompile(), loadAudit()]);
+    } catch (e) {
+      showToast(String(e.message || e), true);
+    }
+  }
+
   async function loadCards() {
     const params = new URLSearchParams();
     params.set("limit", "200");
+    params.set("status", state.filterStatus || "active");
     if (state.filterKind) params.set("kind", state.filterKind);
     const q = $("cardSearch").value.trim();
     if (q) params.set("q", q);
@@ -993,7 +1154,7 @@
       if (!nodes.length) {
         const empty = makeEl("div", "empty-state");
         empty.appendChild(makeEl("div", "", t("emptyTitle")));
-        if (!state.filterKind && !q) {
+        if (state.filterStatus === "active" && !state.filterKind && !q) {
           const sampleBtn = makeEl("button", "btn btn-sm btn-primary", t("loadSamples"));
           sampleBtn.type = "button";
           sampleBtn.addEventListener("click", loadSampleCards);
@@ -1004,15 +1165,75 @@
       }
 
       nodes.forEach((n) => {
-        const card = makeEl("div", "card");
+        const isArchived = n.status === "archived";
+        const card = makeEl("div", "card" + (isArchived ? " archived" : ""));
         const top = makeEl("div", "card-top");
         const left = makeEl("div", "toolbar");
         const info = KIND_BADGE[n.kind] || { code: "C:", cls: "badge-default" };
         left.appendChild(makeEl("span", "badge badge-mono " + info.cls, info.code + " " + n.kind));
+        if (isArchived) {
+          left.appendChild(makeEl("span", "badge badge-err", t("statusArchived")));
+        }
         if (n.priority > 0) {
           left.appendChild(makeEl("span", "badge badge-default", "P" + n.priority));
         }
         top.appendChild(left);
+
+        const actions = makeEl("div", "card-actions");
+        if (isArchived) {
+          const restoreBtn = makeEl("button", "btn btn-sm btn-primary", t("restoreBtn"));
+          restoreBtn.type = "button";
+          restoreBtn.addEventListener("click", () => restoreCard(n.id));
+          actions.appendChild(restoreBtn);
+        } else {
+          const editBtn = makeEl("button", "btn btn-sm", t("editBtn"));
+          editBtn.type = "button";
+          editBtn.addEventListener("click", () => {
+            clearArchiveConfirm();
+            enterEditMode(n);
+          });
+          actions.appendChild(editBtn);
+
+          const isConfirming = state.confirmArchiveId === n.id;
+          const archBtn = makeEl(
+            "button",
+            "btn btn-sm" + (isConfirming ? " btn-danger-confirm" : " btn-warn"),
+            isConfirming ? t("confirmArchiveBtn") : t("archiveBtn")
+          );
+          archBtn.type = "button";
+          archBtn.addEventListener("click", () => {
+            if (state.confirmArchiveId === n.id) {
+              archiveCard(n.id);
+            } else {
+              clearArchiveConfirm();
+              state.confirmArchiveId = n.id;
+              archBtn.textContent = t("confirmArchiveBtn");
+              archBtn.className = "btn btn-sm btn-danger-confirm";
+              state.confirmArchiveTimer = setTimeout(() => {
+                clearArchiveConfirm();
+                loadCards();
+              }, 3000);
+            }
+          });
+          actions.appendChild(archBtn);
+        }
+        top.appendChild(actions);
+        card.appendChild(top);
+
+        card.appendChild(makeEl("div", "card-content", n.content || n.title || ""));
+
+        if (n.compact_text) {
+          card.appendChild(makeEl("div", "card-summary", n.compact_text));
+        }
+
+        const footer = makeEl("div", "card-top");
+        const tagRow = makeEl("div", "toolbar");
+        if (Array.isArray(n.tags) && n.tags.length) {
+          n.tags.forEach((tag) => {
+            tagRow.appendChild(makeEl("span", "badge badge-default", "#" + tag));
+          });
+        }
+        footer.appendChild(tagRow);
 
         const meta = makeEl("div", "card-meta");
         meta.appendChild(makeEl("span", "badge badge-default", n.actor_id || "unknown"));
@@ -1022,22 +1243,9 @@
           timeSpan.title = n.committed_at;
           meta.appendChild(timeSpan);
         }
-        top.appendChild(meta);
-        card.appendChild(top);
+        footer.appendChild(meta);
+        card.appendChild(footer);
 
-        card.appendChild(makeEl("div", "card-content", n.content || n.title || ""));
-
-        if (n.compact_text) {
-          card.appendChild(makeEl("div", "card-summary", n.compact_text));
-        }
-
-        if (Array.isArray(n.tags) && n.tags.length) {
-          const tagRow = makeEl("div", "toolbar");
-          n.tags.forEach((tag) => {
-            tagRow.appendChild(makeEl("span", "badge badge-default", "#" + tag));
-          });
-          card.appendChild(tagRow);
-        }
         listEl.appendChild(card);
       });
     } catch (e) {
@@ -1060,35 +1268,52 @@
       .map((s) => s.trim())
       .filter(Boolean);
     const priority = parseInt($("cardPriority").value, 10) || 0;
-    const metadata = { priority };
-    if (summary) metadata.compact_text = summary;
-
     const title = summary || content.slice(0, 48);
-    const payload = {
-      branch: "main",
-      message: "web-ui card commit",
-      upsert_nodes: [{
-        id: autoCardId(kind),
-        node_type: kind,
-        project: "default",
-        title,
-        content,
-        tags,
-        metadata
-      }]
-    };
 
     try {
-      await apiFetch("/v1/commit", {
-        method: "POST",
-        headers: makeHeaders(true),
-        body: JSON.stringify(payload)
-      });
-      $("cardBody").value = "";
-      $("cardSummary").value = "";
-      $("cardTags").value = "";
-      $("cardPriority").value = "0";
-      showToast(t("savedToast"), false);
+      if (state.editingId) {
+        const editId = state.editingId;
+        await apiFetch("/v1/nodes/" + encodeURIComponent(editId), {
+          method: "PUT",
+          headers: makeHeaders(true),
+          body: JSON.stringify({
+            branch: "main",
+            kind,
+            title,
+            content,
+            tags,
+            priority,
+            compact_text: summary
+          })
+        });
+        exitEditMode();
+        showToast(t("updatedToast"), false);
+      } else {
+        const metadata = { priority };
+        if (summary) metadata.compact_text = summary;
+        await apiFetch("/v1/commit", {
+          method: "POST",
+          headers: makeHeaders(true),
+          body: JSON.stringify({
+            branch: "main",
+            message: "web-ui card commit",
+            upsert_nodes: [{
+              id: autoCardId(kind),
+              node_type: kind,
+              project: "default",
+              title,
+              content,
+              tags,
+              metadata
+            }]
+          })
+        });
+        $("cardBody").value = "";
+        $("cardSummary").value = "";
+        $("cardTags").value = "";
+        $("cardPriority").value = "0";
+        showToast(t("savedToast"), false);
+      }
       await Promise.all([loadCards(), runCompile(), loadAudit()]);
     } catch (e) {
       showToast(String(e.message || e), true);
@@ -1262,7 +1487,10 @@
         tdStatus.appendChild(makeEl("span", "badge " + (ok ? "badge-ok" : "badge-err"), ok ? "OK" : "REJECTED"));
         tr.appendChild(tdStatus);
 
-        tr.appendChild(makeEl("td", "mono", r.op));
+        const tdOp = makeEl("td");
+        const opCls = "badge badge-mono badge-op-" + (r.op || "compile");
+        tdOp.appendChild(makeEl("span", opCls, r.op));
+        tr.appendChild(tdOp);
 
         const tdActor = makeEl("td");
         tdActor.appendChild(makeEl("div", "mono", r.actor_id));
@@ -1334,6 +1562,18 @@
     });
 
     $("saveCardBtn").addEventListener("click", saveCard);
+    $("cancelEditBtn").addEventListener("click", exitEditMode);
+    $("cancelEditBannerBtn").addEventListener("click", exitEditMode);
+
+    document.querySelectorAll("#statusChips .chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll("#statusChips .chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        state.filterStatus = chip.getAttribute("data-status") || "active";
+        clearArchiveConfirm();
+        loadCards();
+      });
+    });
 
     document.querySelectorAll("#filterChips .chip").forEach((chip) => {
       chip.addEventListener("click", () => {

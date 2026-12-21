@@ -12,6 +12,108 @@ use crate::error::{Result, YoonError};
 use crate::model::Node;
 
 pub const MAX_ACTOR_ID_LEN: usize = 128;
+pub const NODE_STATUS_ACTIVE: &str = "active";
+pub const NODE_STATUS_ARCHIVED: &str = "archived";
+
+/// Returns true when a node's metadata explicitly marks `"status": "archived"`.
+/// Nodes without a `"status"` key are treated as active for backward compatibility.
+pub fn is_node_archived(metadata: &serde_json::Value) -> bool {
+    metadata
+        .get("status")
+        .and_then(|v| v.as_str())
+        .map(|s| s.eq_ignore_ascii_case(NODE_STATUS_ARCHIVED))
+        .unwrap_or(false)
+}
+
+/// Returns `"archived"` if either `node.status` is `Archived` or `metadata.status == "archived"`,
+/// otherwise `"active"`.
+pub fn effective_node_status(node: &Node) -> &'static str {
+    if node.status == crate::model::NodeStatus::Archived || is_node_archived(&node.metadata) {
+        NODE_STATUS_ARCHIVED
+    } else {
+        NODE_STATUS_ACTIVE
+    }
+}
+
+/// Preserve `created_by` / `created_at` from a previous node revision into `target.metadata`.
+pub fn preserve_creation_metadata(prev_metadata: &serde_json::Value, target: &mut Node) {
+    if !target.metadata.is_object() {
+        target.metadata = serde_json::json!({});
+    }
+    let Some(dst) = target.metadata.as_object_mut() else {
+        return;
+    };
+    if !dst.contains_key("created_by") {
+        let creator = prev_metadata
+            .get("created_by")
+            .or_else(|| prev_metadata.get("actor_id"))
+            .cloned();
+        if let Some(v) = creator {
+            dst.insert("created_by".to_string(), v);
+        }
+    }
+    if !dst.contains_key("created_at") {
+        let created_at = prev_metadata
+            .get("created_at")
+            .or_else(|| prev_metadata.get("committed_at"))
+            .cloned();
+        if let Some(v) = created_at {
+            dst.insert("created_at".to_string(), v);
+        }
+    }
+}
+
+/// Stamp archive metadata (`status="archived"`, `archived_at`, `archived_by`, optional `archive_reason`).
+pub fn stamp_archive_metadata(
+    node: &mut Node,
+    actor: &ActorContext,
+    ts_rfc3339: &str,
+    reason: Option<&str>,
+) {
+    let prev = node.metadata.clone();
+    preserve_creation_metadata(&prev, node);
+    node.status = crate::model::NodeStatus::Archived;
+    if let Some(obj) = node.metadata.as_object_mut() {
+        obj.insert(
+            "status".to_string(),
+            serde_json::Value::String(NODE_STATUS_ARCHIVED.to_string()),
+        );
+        obj.insert(
+            "archived_at".to_string(),
+            serde_json::Value::String(ts_rfc3339.to_string()),
+        );
+        obj.insert(
+            "archived_by".to_string(),
+            serde_json::Value::String(actor.actor_id.clone()),
+        );
+        if let Some(r) = reason.map(str::trim).filter(|s| !s.is_empty()) {
+            obj.insert(
+                "archive_reason".to_string(),
+                serde_json::Value::String(r.to_string()),
+            );
+        } else {
+            obj.remove("archive_reason");
+        }
+    }
+    actor.stamp_node_metadata(node, ts_rfc3339);
+}
+
+/// Stamp restore metadata (`status="active"`, remove archive keys, preserve creation metadata).
+pub fn stamp_restore_metadata(node: &mut Node, actor: &ActorContext, ts_rfc3339: &str) {
+    let prev = node.metadata.clone();
+    preserve_creation_metadata(&prev, node);
+    node.status = crate::model::NodeStatus::Active;
+    if let Some(obj) = node.metadata.as_object_mut() {
+        obj.insert(
+            "status".to_string(),
+            serde_json::Value::String(NODE_STATUS_ACTIVE.to_string()),
+        );
+        obj.remove("archived_at");
+        obj.remove("archived_by");
+        obj.remove("archive_reason");
+    }
+    actor.stamp_node_metadata(node, ts_rfc3339);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
