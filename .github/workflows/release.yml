@@ -660,10 +660,10 @@ jobs:
             exit 1
           fi
           for pkg in dist/npm/yoondb-cli-*.tgz; do
-            npm publish "$pkg" --dry-run --access public --registry https://registry.npmjs.org
+            npm publish "$pkg" --dry-run --tag dry-run --access public --registry https://registry.npmjs.org
           done
           ROOT_TGZ=$(ls dist/npm/yoondb-[0-9]*.tgz | head -n 1)
-          npm publish "$ROOT_TGZ" --dry-run --access public --registry https://registry.npmjs.org
+          npm publish "$ROOT_TGZ" --dry-run --tag dry-run --access public --registry https://registry.npmjs.org
           echo "Dry-run publish skipped actual upload (dry_run=true)."
 
       - name: Publish npm packages (OIDC Trusted Publishing)
