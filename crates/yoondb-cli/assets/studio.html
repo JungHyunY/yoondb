@@ -1,0 +1,1394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YoonDB Studio</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-subtle: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-subtle: #64748b;
+    --accent: #1d4ed8;
+    --accent-hover: #1e40af;
+    --accent-soft: #eff6ff;
+    --ok-bg: #ecfdf5;
+    --ok-fg: #047857;
+    --ok-border: #a7f3d0;
+    --err-bg: #fef2f2;
+    --err-fg: #b91c1c;
+    --err-border: #fecaca;
+    --warn-bg: #fffbeb;
+    --warn-fg: #b45309;
+    --warn-border: #fde68a;
+    --fact-bg: #f1f5f9;
+    --fact-fg: #334155;
+    --fact-border: #cbd5e1;
+    --radius: 8px;
+    --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  button, input, select, textarea {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .header-inner {
+    max-width: 1360px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: -0.01em;
+  }
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #94a3b8;
+    display: inline-block;
+  }
+  .dot.ok { background: #10b981; }
+  .dot.err { background: #ef4444; }
+  .header-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .field-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .input, .textarea, .select {
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 7px 10px;
+    background: var(--surface);
+    outline: none;
+    transition: border-color 0.12s;
+  }
+  .input:focus, .textarea:focus, .select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.1);
+  }
+  .input-compact {
+    width: 170px;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .textarea {
+    min-height: 78px;
+    resize: vertical;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .btn:hover { background: var(--surface-subtle); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-sm { padding: 4px 9px; font-size: 12px; }
+  .auth-bar {
+    background: var(--warn-bg);
+    border-bottom: 1px solid var(--warn-border);
+    padding: 8px 20px;
+  }
+  .auth-bar-inner {
+    max-width: 1360px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--warn-fg);
+  }
+  .auth-bar.hidden { display: none; }
+  .container {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 16px 20px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .panel-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--surface);
+  }
+  .panel-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .panel-subtitle {
+    font-size: 12px;
+    color: var(--text-subtle);
+  }
+  .panel-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .type-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  @media (max-width: 560px) {
+    .type-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .type-btn {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 8px;
+    background: var(--surface);
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .type-btn:hover { background: var(--surface-subtle); }
+  .type-btn.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .type-code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+  }
+  .type-label { font-size: 12px; font-weight: 500; }
+  .form-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 130px;
+    gap: 8px;
+  }
+  @media (max-width: 560px) {
+    .form-row { grid-template-columns: minmax(0, 1fr); }
+  }
+  .label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .hint {
+    font-size: 11px;
+    color: var(--text-subtle);
+    margin-top: 2px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .chip:hover { background: var(--surface-subtle); }
+  .chip.active {
+    background: var(--text);
+    border-color: var(--text);
+    color: #fff;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .badge-mono { font-family: var(--font-mono); }
+  .badge-constraint { background: var(--accent-soft); color: var(--accent); border-color: #bfdbfe; }
+  .badge-antipattern { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+  .badge-exemplar { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+  .badge-fact, .badge-default { background: var(--fact-bg); color: var(--fact-fg); border-color: var(--fact-border); }
+  .badge-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+  .badge-err { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+  .card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 440px;
+    overflow-y: auto;
+  }
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .card-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-subtle);
+  }
+  .card-content {
+    font-size: 13px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .card-summary {
+    font-size: 12px;
+    color: var(--text-muted);
+    background: var(--surface-subtle);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-family: var(--font-mono);
+  }
+  .empty-state {
+    border: 1px dashed var(--border-strong);
+    border-radius: 6px;
+    padding: 24px 16px;
+    text-align: center;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .metrics-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 560px) {
+    .metrics-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .metric {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    background: var(--surface-subtle);
+  }
+  .metric-label { font-size: 11px; color: var(--text-subtle); }
+  .metric-val {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .preview-box {
+    margin: 0;
+    padding: 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    min-height: 170px;
+    max-height: 360px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .slider-row input[type="range"] { flex: 1; }
+  .audit-table-wrap {
+    overflow-x: auto;
+  }
+  table.audit {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.audit th, table.audit td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  table.audit th {
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--surface-subtle);
+    white-space: nowrap;
+  }
+  .mono { font-family: var(--font-mono); font-size: 11px; }
+  .err-text { color: var(--err-fg); font-size: 11px; margin-top: 2px; }
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    padding: 9px 14px;
+    border-radius: 6px;
+    background: var(--text);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 500;
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s;
+  }
+  .toast.show { opacity: 1; }
+  .toast.err { background: var(--err-fg); }
+  .divider { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+  .row-between {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+</style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <span id="titleText">YoonDB Studio</span>
+        <span class="status-pill" id="healthBadge">
+          <span class="dot" id="healthDot"></span>
+          <span id="healthText">Connecting...</span>
+        </span>
+      </div>
+      <div class="header-controls">
+        <label class="field-inline">
+          <span id="actorLabel">Actor ID</span>
+          <input type="text" class="input input-compact" id="actorInput" placeholder="user:web-ui">
+        </label>
+        <button type="button" class="btn btn-sm" id="langToggle">EN / KO</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="auth-bar hidden" id="authBar">
+    <div class="auth-bar-inner">
+      <strong id="authPrompt">API key required for this server.</strong>
+      <input type="password" class="input input-compact" id="apiKeyInput" placeholder="Bearer token">
+      <button type="button" class="btn btn-sm btn-primary" id="saveApiKeyBtn">Apply</button>
+      <span id="authHint">Stored in sessionStorage only.</span>
+    </div>
+  </div>
+
+  <main class="container">
+    <div class="grid-2">
+      <!-- Panel A: Rule Cards -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="panelATitle">Rule Cards</h2>
+            <div class="panel-subtitle" id="panelASub">Add rules, prohibitions, examples, and background facts.</div>
+          </div>
+          <span class="badge badge-default" id="cardCountBadge">0</span>
+        </div>
+        <div class="panel-body">
+          <div class="type-grid" id="typeSelector">
+            <button type="button" class="type-btn active" data-kind="constraint">
+              <span class="type-code">R:</span>
+              <span class="type-label" data-i18n="typeRule">Must-Follow Rule</span>
+            </button>
+            <button type="button" class="type-btn" data-kind="antipattern">
+              <span class="type-code">X:</span>
+              <span class="type-label" data-i18n="typeAvoid">Never Do</span>
+            </button>
+            <button type="button" class="type-btn" data-kind="exemplar">
+              <span class="type-code">E:</span>
+              <span class="type-label" data-i18n="typeExample">Good Example</span>
+            </button>
+            <button type="button" class="type-btn" data-kind="fact">
+              <span class="type-code">C:</span>
+              <span class="type-label" data-i18n="typeFact">Key Fact</span>
+            </button>
+          </div>
+
+          <div>
+            <label class="label" for="cardBody" id="bodyLabel">Rule text</label>
+            <textarea class="textarea" id="cardBody" placeholder=""></textarea>
+          </div>
+
+          <div>
+            <label class="label" for="cardSummary" id="summaryLabel">Short summary (optional)</label>
+            <input type="text" class="input" id="cardSummary" placeholder="">
+            <div class="hint" id="summaryHint">Leave blank to auto-condense.</div>
+          </div>
+
+          <div class="form-row">
+            <div>
+              <label class="label" for="cardTags" id="tagsLabel">Tags (comma-separated)</label>
+              <input type="text" class="input" id="cardTags" placeholder="email, tone, policy">
+            </div>
+            <div>
+              <label class="label" for="cardPriority" id="priorityLabel">Priority</label>
+              <select class="select" id="cardPriority">
+                <option value="0" data-i18n="prioNormal">Normal</option>
+                <option value="1" data-i18n="prioHigh">High</option>
+                <option value="2" data-i18n="prioCritical">Critical</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-between">
+            <span class="hint" id="autoIdHint">Card ID is generated automatically.</span>
+            <button type="button" class="btn btn-primary" id="saveCardBtn">Save Card</button>
+          </div>
+
+          <hr class="divider">
+
+          <div class="row-between">
+            <div class="toolbar" id="filterChips">
+              <button type="button" class="chip active" data-filter="">All</button>
+              <button type="button" class="chip" data-filter="constraint">R:</button>
+              <button type="button" class="chip" data-filter="antipattern">X:</button>
+              <button type="button" class="chip" data-filter="exemplar">E:</button>
+              <button type="button" class="chip" data-filter="fact">C:</button>
+            </div>
+            <input type="text" class="input input-compact" id="cardSearch" placeholder="Search cards...">
+          </div>
+
+          <div class="card-list" id="cardList"></div>
+        </div>
+      </section>
+
+      <!-- Panel B: Prompt Compiler -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="panelBTitle">Prompt Compiler</h2>
+            <div class="panel-subtitle" id="panelBSub">Preview the compact rule block sent to your AI model.</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="compileNowBtn">Compile Now</button>
+        </div>
+        <div class="panel-body">
+          <div>
+            <label class="label" for="compileQuery" id="queryLabel">Task or question for AI</label>
+            <input type="text" class="input" id="compileQuery" placeholder="">
+          </div>
+
+          <div class="form-row">
+            <div>
+              <label class="label" for="compileStyle" id="styleLabel">Output style</label>
+              <select class="select" id="compileStyle">
+                <option value="compact_dense" data-i18n="styleCompact">Compact (Recommended)</option>
+                <option value="small_llm_md" data-i18n="styleMarkdown">Markdown</option>
+                <option value="compact_xml" data-i18n="styleXml">XML</option>
+              </select>
+            </div>
+            <div>
+              <label class="label" for="tokenBudget" id="budgetLabel">Token budget</label>
+              <div class="slider-row">
+                <input type="range" id="tokenBudget" min="150" max="1000" step="50" value="300">
+                <span class="mono" id="tokenBudgetVal">300</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="metrics-bar">
+            <div class="metric">
+              <div class="metric-label" id="mTimeLabel">Compile Time</div>
+              <div class="metric-val" id="mTimeVal">-</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label" id="mTokensLabel">Tokens</div>
+              <div class="metric-val" id="mTokensVal">-</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label" id="mCardsLabel">Cards Used</div>
+              <div class="metric-val" id="mCardsVal">-</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label" id="mHashLabel">Prefix Hash</div>
+              <div class="metric-val" id="mHashVal" title="">-</div>
+            </div>
+          </div>
+
+          <pre class="preview-box" id="compilePreview"></pre>
+
+          <div class="toolbar">
+            <button type="button" class="btn btn-primary" id="copyRawBtn">Copy Prompt</button>
+            <button type="button" class="btn" id="copyChatBtn">Copy for Gemini / Claude / ChatGPT</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Panel C: Audit Log -->
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title" id="panelCTitle">Activity &amp; Audit Log</h2>
+          <div class="panel-subtitle" id="panelCSub">Track which user, agent, or model wrote or read rules.</div>
+        </div>
+        <div class="toolbar">
+          <select class="select" id="auditOpFilter" style="width: 110px; padding: 4px 8px;">
+            <option value="">All Ops</option>
+            <option value="commit">commit</option>
+            <option value="compile">compile</option>
+          </select>
+          <input type="text" class="input input-compact" id="auditActorFilter" placeholder="Filter Actor ID">
+          <label class="field-inline" style="cursor: pointer;">
+            <input type="checkbox" id="auditAutoRefresh">
+            <span id="autoRefreshLabel">Auto-refresh (5s)</span>
+          </label>
+          <button type="button" class="btn btn-sm" id="auditRefreshBtn">Refresh</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="toolbar" id="actorSummaryChips"></div>
+        <div class="audit-table-wrap">
+          <table class="audit">
+            <thead>
+              <tr>
+                <th id="thTime">Time</th>
+                <th id="thStatus">Status</th>
+                <th id="thOp">Action</th>
+                <th id="thActor">Actor</th>
+                <th id="thTransport">Source</th>
+                <th id="thDetail">Cards / Hash</th>
+                <th id="thLatency">Latency</th>
+              </tr>
+            </thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const I18N = {
+    en: {
+      panelATitle: "Rule Cards",
+      panelASub: "Add rules, prohibitions, examples, and background facts.",
+      panelBTitle: "Prompt Compiler",
+      panelBSub: "Preview the compact rule block sent to your AI model.",
+      panelCTitle: "Activity & Audit Log",
+      panelCSub: "Track which user, agent, or model wrote or read rules.",
+      actorLabel: "Actor ID",
+      authPrompt: "API key required for this server.",
+      authHint: "Stored in sessionStorage only.",
+      authApply: "Apply",
+      typeRule: "Must-Follow Rule",
+      typeAvoid: "Never Do",
+      typeExample: "Good Example",
+      typeFact: "Key Fact",
+      bodyLabel: "Rule text",
+      summaryLabel: "Short summary (optional)",
+      summaryHint: "Leave blank to auto-condense.",
+      tagsLabel: "Tags (comma-separated)",
+      priorityLabel: "Priority",
+      prioNormal: "Normal",
+      prioHigh: "High",
+      prioCritical: "Critical",
+      autoIdHint: "Card ID is generated automatically.",
+      saveCard: "Save Card",
+      searchPlaceholder: "Search cards...",
+      emptyTitle: "No rule cards yet.",
+      loadSamples: "Load 3 Sample Cards",
+      queryLabel: "Task or question for AI",
+      queryPlaceholder: "Describe the task or question to test rule matching...",
+      styleLabel: "Output style",
+      styleCompact: "Compact (Recommended)",
+      styleMarkdown: "Markdown",
+      styleXml: "XML",
+      budgetLabel: "Token budget",
+      compileNow: "Compile Now",
+      mTimeLabel: "Compile Time",
+      mTokensLabel: "Tokens",
+      mCardsLabel: "Cards Used",
+      mHashLabel: "Prefix Hash",
+      copyRaw: "Copy Prompt",
+      copyChat: "Copy for Gemini / Claude / ChatGPT",
+      copied: "Copied!",
+      copyPrefix: "Follow these rules strictly:\n\n",
+      autoRefresh: "Auto-refresh (5s)",
+      refresh: "Refresh",
+      filterActorPh: "Filter Actor ID",
+      thTime: "Time",
+      thStatus: "Status",
+      thOp: "Action",
+      thActor: "Actor",
+      thTransport: "Source",
+      thDetail: "Cards / Hash",
+      thLatency: "Latency",
+      savedToast: "Card saved.",
+      samplesLoaded: "3 sample cards added.",
+      emptyPreview: "(No matching cards compiled yet.)",
+      noAudit: "No activity recorded yet.",
+      needBody: "Please enter rule text.",
+      authErr: "Unauthorized (401). Please enter a valid API key.",
+      phConstraint: "e.g., Write customer emails in polite, concise paragraphs under 120 words.",
+      phAntipattern: "e.g., Never include internal ticket codes in customer-facing replies.",
+      phExemplar: "e.g., `Delay notice` => We apologize for the delay and will update you by 5 PM UTC.",
+      phFact: "e.g., Standard support hours are Monday to Friday, 09:00-18:00 local time.",
+      summaryPh: "One-line English summary for compact mode"
+    },
+    ko: {
+      panelATitle: "규칙 카드",
+      panelASub: "꼭 지킬 규칙, 금지사항, 좋은 예시, 배경 사실을 카드로 저장합니다.",
+      panelBTitle: "프롬프트 컴파일 미리보기",
+      panelBSub: "AI 모델에 붙여넣을 압축 규칙 블록을 실시간으로 확인합니다.",
+      panelCTitle: "활동 및 감사 로그",
+      panelCSub: "어떤 사용자·에이전트·모델이 규칙을 저장하거나 조회했는지 추적합니다.",
+      actorLabel: "작성자 ID",
+      authPrompt: "이 서버는 API 키가 필요합니다.",
+      authHint: "sessionStorage에만 임시 저장됩니다.",
+      authApply: "적용",
+      typeRule: "꼭 지킬 규칙",
+      typeAvoid: "절대 금지",
+      typeExample: "좋은 예시",
+      typeFact: "배경 사실",
+      bodyLabel: "카드 내용",
+      summaryLabel: "한 줄 압축 요약 (선택)",
+      summaryHint: "비워두면 자동 요약됩니다.",
+      tagsLabel: "태그 (쉼표 구분)",
+      priorityLabel: "중요도",
+      prioNormal: "보통",
+      prioHigh: "높음",
+      prioCritical: "긴급",
+      autoIdHint: "카드 ID는 자동으로 생성됩니다.",
+      saveCard: "카드 저장",
+      searchPlaceholder: "카드 검색...",
+      emptyTitle: "저장된 규칙 카드가 없습니다.",
+      loadSamples: "샘플 카드 3개 불러오기",
+      queryLabel: "AI에게 시킬 작업 또는 질문",
+      queryPlaceholder: "AI에게 시킬 작업이나 질문을 입력해 보세요...",
+      styleLabel: "출력 스타일",
+      styleCompact: "압축형 (추천)",
+      styleMarkdown: "Markdown",
+      styleXml: "XML",
+      budgetLabel: "토큰 예산",
+      compileNow: "지금 컴파일",
+      mTimeLabel: "컴파일 시간",
+      mTokensLabel: "예상 토큰",
+      mCardsLabel: "사용된 카드",
+      mHashLabel: "프리픽스 해시",
+      copyRaw: "프롬프트 복사",
+      copyChat: "Gemini / Claude / ChatGPT용 복사",
+      copied: "복사됨!",
+      copyPrefix: "아래 규칙을 반드시 지켜서 답변하세요:\n\n",
+      autoRefresh: "자동 새로고침 (5초)",
+      refresh: "새로고침",
+      filterActorPh: "Actor ID 필터",
+      thTime: "시각",
+      thStatus: "상태",
+      thOp: "작업",
+      thActor: "작성자",
+      thTransport: "경로",
+      thDetail: "카드 / 해시",
+      thLatency: "지연시간",
+      savedToast: "카드가 저장되었습니다.",
+      samplesLoaded: "샘플 카드 3개를 추가했습니다.",
+      emptyPreview: "(아직 매칭된 카드가 없습니다.)",
+      noAudit: "기록된 활동이 없습니다.",
+      needBody: "카드 내용을 입력해 주세요.",
+      authErr: "인증 실패(401). 올바른 API 키를 입력해 주세요.",
+      phConstraint: "예: 고객 회신 이메일은 120단어 이내의 정중하고 간결한 문단으로 작성한다.",
+      phAntipattern: "예: 고객에게 보내는 답변에 내부 티켓 번호를 절대 포함하지 않는다.",
+      phExemplar: "예: `지연 안내` => 처리가 지연되어 죄송합니다. 오후 5시까지 다시 안내드리겠습니다.",
+      phFact: "예: 기본 고객지원 운영 시간은 평일 09:00~18:00입니다.",
+      summaryPh: "압축 모드용 한 줄 요약 (선택)"
+    }
+  };
+
+  const KIND_BADGE = {
+    constraint: { code: "R:", cls: "badge-constraint" },
+    antipattern: { code: "X:", cls: "badge-antipattern" },
+    exemplar: { code: "E:", cls: "badge-exemplar" },
+    fact: { code: "C:", cls: "badge-fact" }
+  };
+
+  let state = {
+    lang: localStorage.getItem("yoondb_lang") === "ko" ? "ko" : "en",
+    selectedKind: "constraint",
+    filterKind: "",
+    compiledText: "",
+    authRequired: false,
+    autoTimer: null,
+    compileTimer: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function t(key) {
+    return (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+  }
+
+  function showToast(msg, isErr) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.toggle("err", !!isErr);
+    el.classList.add("show");
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => el.classList.remove("show"), 2400);
+  }
+
+  function getActorId() {
+    const val = $("actorInput").value.trim();
+    return val || "user:web-ui";
+  }
+
+  function getApiKey() {
+    return sessionStorage.getItem("yoondb_api_key") || "";
+  }
+
+  function makeHeaders(includeJson) {
+    const h = {
+      "X-YoonDB-Actor-Id": getActorId(),
+      "X-YoonDB-Actor-Type": "user"
+    };
+    if (includeJson) h["Content-Type"] = "application/json";
+    const key = getApiKey();
+    if (key) h["Authorization"] = "Bearer " + key;
+    return h;
+  }
+
+  async function apiFetch(url, opts) {
+    const res = await fetch(url, opts);
+    if (res.status === 401) {
+      $("authBar").classList.remove("hidden");
+      $("apiKeyInput").focus();
+      showToast(t("authErr"), true);
+      throw new Error("HTTP 401");
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (_) {}
+    if (!res.ok) {
+      const msg = (data && data.error) ? data.error : ("HTTP " + res.status);
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  function clearEl(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function makeEl(tag, cls, text) {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  function updateBodyPlaceholder() {
+    const map = {
+      constraint: "phConstraint",
+      antipattern: "phAntipattern",
+      exemplar: "phExemplar",
+      fact: "phFact"
+    };
+    $("cardBody").placeholder = t(map[state.selectedKind] || "phConstraint");
+  }
+
+  function applyLang() {
+    document.documentElement.lang = state.lang;
+    $("panelATitle").textContent = t("panelATitle");
+    $("panelASub").textContent = t("panelASub");
+    $("panelBTitle").textContent = t("panelBTitle");
+    $("panelBSub").textContent = t("panelBSub");
+    $("panelCTitle").textContent = t("panelCTitle");
+    $("panelCSub").textContent = t("panelCSub");
+    $("actorLabel").textContent = t("actorLabel");
+    $("authPrompt").textContent = t("authPrompt");
+    $("authHint").textContent = t("authHint");
+    $("saveApiKeyBtn").textContent = t("authApply");
+    $("bodyLabel").textContent = t("bodyLabel");
+    $("summaryLabel").textContent = t("summaryLabel");
+    $("summaryHint").textContent = t("summaryHint");
+    $("cardSummary").placeholder = t("summaryPh");
+    $("tagsLabel").textContent = t("tagsLabel");
+    $("priorityLabel").textContent = t("priorityLabel");
+    $("autoIdHint").textContent = t("autoIdHint");
+    $("saveCardBtn").textContent = t("saveCard");
+    $("cardSearch").placeholder = t("searchPlaceholder");
+    $("queryLabel").textContent = t("queryLabel");
+    $("compileQuery").placeholder = t("queryPlaceholder");
+    $("styleLabel").textContent = t("styleLabel");
+    $("budgetLabel").textContent = t("budgetLabel");
+    $("compileNowBtn").textContent = t("compileNow");
+    $("mTimeLabel").textContent = t("mTimeLabel");
+    $("mTokensLabel").textContent = t("mTokensLabel");
+    $("mCardsLabel").textContent = t("mCardsLabel");
+    $("mHashLabel").textContent = t("mHashLabel");
+    $("copyRawBtn").textContent = t("copyRaw");
+    $("copyChatBtn").textContent = t("copyChat");
+    $("autoRefreshLabel").textContent = t("autoRefresh");
+    $("auditRefreshBtn").textContent = t("refresh");
+    $("auditActorFilter").placeholder = t("filterActorPh");
+    $("thTime").textContent = t("thTime");
+    $("thStatus").textContent = t("thStatus");
+    $("thOp").textContent = t("thOp");
+    $("thActor").textContent = t("thActor");
+    $("thTransport").textContent = t("thTransport");
+    $("thDetail").textContent = t("thDetail");
+    $("thLatency").textContent = t("thLatency");
+
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.getAttribute("data-i18n"));
+    });
+    updateBodyPlaceholder();
+  }
+
+  function autoCardId(kind) {
+    const prefix = { constraint: "c", antipattern: "ap", exemplar: "ex", fact: "f" }[kind] || "n";
+    const ts = Date.now().toString(36);
+    const rnd = Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
+    return prefix + "-" + ts + "-" + rnd;
+  }
+
+  async function loadHealth() {
+    try {
+      const h = await fetch("/health").then((r) => r.json());
+      $("healthDot").className = "dot ok";
+      const dbName = String(h.db || "").split(/[\\/]/).pop() || "db";
+      $("healthText").textContent = dbName + " · v" + (h.version || "?");
+      state.authRequired = !!h.auth_required;
+      if (state.authRequired) {
+        $("authBar").classList.remove("hidden");
+        $("apiKeyInput").value = getApiKey();
+      } else {
+        $("authBar").classList.add("hidden");
+      }
+    } catch (_) {
+      $("healthDot").className = "dot err";
+      $("healthText").textContent = "Disconnected";
+    }
+  }
+
+  async function loadCards() {
+    const params = new URLSearchParams();
+    params.set("limit", "200");
+    if (state.filterKind) params.set("kind", state.filterKind);
+    const q = $("cardSearch").value.trim();
+    if (q) params.set("q", q);
+
+    const listEl = $("cardList");
+    try {
+      const nodes = await apiFetch("/v1/nodes?" + params.toString(), {
+        headers: makeHeaders(false)
+      });
+      $("cardCountBadge").textContent = String(nodes.length);
+      clearEl(listEl);
+
+      if (!nodes.length) {
+        const empty = makeEl("div", "empty-state");
+        empty.appendChild(makeEl("div", "", t("emptyTitle")));
+        if (!state.filterKind && !q) {
+          const sampleBtn = makeEl("button", "btn btn-sm btn-primary", t("loadSamples"));
+          sampleBtn.type = "button";
+          sampleBtn.addEventListener("click", loadSampleCards);
+          empty.appendChild(sampleBtn);
+        }
+        listEl.appendChild(empty);
+        return;
+      }
+
+      nodes.forEach((n) => {
+        const card = makeEl("div", "card");
+        const top = makeEl("div", "card-top");
+        const left = makeEl("div", "toolbar");
+        const info = KIND_BADGE[n.kind] || { code: "C:", cls: "badge-default" };
+        left.appendChild(makeEl("span", "badge badge-mono " + info.cls, info.code + " " + n.kind));
+        if (n.priority > 0) {
+          left.appendChild(makeEl("span", "badge badge-default", "P" + n.priority));
+        }
+        top.appendChild(left);
+
+        const meta = makeEl("div", "card-meta");
+        meta.appendChild(makeEl("span", "badge badge-default", n.actor_id || "unknown"));
+        if (n.committed_at) {
+          const dt = new Date(n.committed_at);
+          const timeSpan = makeEl("span", "", isNaN(dt.getTime()) ? n.committed_at : dt.toLocaleString());
+          timeSpan.title = n.committed_at;
+          meta.appendChild(timeSpan);
+        }
+        top.appendChild(meta);
+        card.appendChild(top);
+
+        card.appendChild(makeEl("div", "card-content", n.content || n.title || ""));
+
+        if (n.compact_text) {
+          card.appendChild(makeEl("div", "card-summary", n.compact_text));
+        }
+
+        if (Array.isArray(n.tags) && n.tags.length) {
+          const tagRow = makeEl("div", "toolbar");
+          n.tags.forEach((tag) => {
+            tagRow.appendChild(makeEl("span", "badge badge-default", "#" + tag));
+          });
+          card.appendChild(tagRow);
+        }
+        listEl.appendChild(card);
+      });
+    } catch (e) {
+      clearEl(listEl);
+      listEl.appendChild(makeEl("div", "err-text", String(e.message || e)));
+    }
+  }
+
+  async function saveCard() {
+    const content = $("cardBody").value.trim();
+    if (!content) {
+      showToast(t("needBody"), true);
+      $("cardBody").focus();
+      return;
+    }
+    const kind = state.selectedKind;
+    const summary = $("cardSummary").value.trim();
+    const tags = $("cardTags").value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const priority = parseInt($("cardPriority").value, 10) || 0;
+    const metadata = { priority };
+    if (summary) metadata.compact_text = summary;
+
+    const title = summary || content.slice(0, 48);
+    const payload = {
+      branch: "main",
+      message: "web-ui card commit",
+      upsert_nodes: [{
+        id: autoCardId(kind),
+        node_type: kind,
+        project: "default",
+        title,
+        content,
+        tags,
+        metadata
+      }]
+    };
+
+    try {
+      await apiFetch("/v1/commit", {
+        method: "POST",
+        headers: makeHeaders(true),
+        body: JSON.stringify(payload)
+      });
+      $("cardBody").value = "";
+      $("cardSummary").value = "";
+      $("cardTags").value = "";
+      $("cardPriority").value = "0";
+      showToast(t("savedToast"), false);
+      await Promise.all([loadCards(), runCompile(), loadAudit()]);
+    } catch (e) {
+      showToast(String(e.message || e), true);
+    }
+  }
+
+  async function loadSampleCards() {
+    const samples = [
+      {
+        id: autoCardId("constraint"),
+        node_type: "constraint",
+        project: "default",
+        title: "Concise email tone",
+        content: "Keep customer-facing emails polite, clear, and under 120 words.",
+        tags: ["email", "tone"],
+        metadata: { compact_text: "Keep customer emails polite and under 120 words.", priority: 1 }
+      },
+      {
+        id: autoCardId("antipattern"),
+        node_type: "antipattern",
+        project: "default",
+        title: "No internal IDs",
+        content: "Never include internal ticket numbers or private staff notes in external replies.",
+        tags: ["email", "privacy"],
+        metadata: { compact_text: "Never expose internal ticket IDs in external replies.", priority: 2 }
+      },
+      {
+        id: autoCardId("exemplar"),
+        node_type: "exemplar",
+        project: "default",
+        title: "Delay update example",
+        content: "`Shipping delayed` => We apologize for the delay and will share an updated ETA by 5 PM.",
+        tags: ["email", "template"],
+        metadata: { compact_text: "`Shipping delayed` => Apologize and promise ETA by 5 PM.", priority: 0 }
+      }
+    ];
+    try {
+      await apiFetch("/v1/commit", {
+        method: "POST",
+        headers: makeHeaders(true),
+        body: JSON.stringify({
+          branch: "main",
+          message: "load sample cards",
+          upsert_nodes: samples
+        })
+      });
+      showToast(t("samplesLoaded"), false);
+      await Promise.all([loadCards(), runCompile(), loadAudit()]);
+    } catch (e) {
+      showToast(String(e.message || e), true);
+    }
+  }
+
+  async function runCompile() {
+    const style = $("compileStyle").value;
+    let profile = "compact";
+    let format = "dense";
+    if (style === "small_llm_md") { profile = "small_llm"; format = "markdown"; }
+    else if (style === "compact_xml") { profile = "compact"; format = "xml"; }
+
+    const maxTokens = parseInt($("tokenBudget").value, 10) || 300;
+    const query = $("compileQuery").value.trim();
+    const body = { profile, format, max_tokens: maxTokens };
+    if (query) body.query = query;
+
+    try {
+      const data = await apiFetch("/v1/compile", {
+        method: "POST",
+        headers: makeHeaders(true),
+        body: JSON.stringify(body)
+      });
+      const rendered = data.markdown || "";
+      state.compiledText = rendered;
+      $("compilePreview").textContent = rendered || t("emptyPreview");
+
+      const stats = data.stats || {};
+      const ms = typeof stats.compile_ms === "number" ? stats.compile_ms.toFixed(2) + " ms" : "-";
+      $("mTimeVal").textContent = ms;
+      $("mTokensVal").textContent = String(data.estimated_tokens ?? stats.estimated_tokens ?? "-");
+      $("mCardsVal").textContent = String((data.included_ids || []).length);
+      const fullHash = stats.prefix_hash || "";
+      $("mHashVal").textContent = fullHash ? fullHash.slice(0, 8) : "-";
+      $("mHashVal").title = fullHash;
+    } catch (e) {
+      $("compilePreview").textContent = String(e.message || e);
+    }
+  }
+
+  function scheduleCompile() {
+    clearTimeout(state.compileTimer);
+    state.compileTimer = setTimeout(runCompile, 250);
+  }
+
+  async function copyText(text) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        showToast(t("copied"), false);
+        return;
+      }
+    } catch (_) {}
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      showToast(t("copied"), false);
+    } catch (e) {
+      showToast(String(e), true);
+    }
+    document.body.removeChild(ta);
+  }
+
+  async function loadAudit() {
+    const params = new URLSearchParams();
+    params.set("limit", "50");
+    const op = $("auditOpFilter").value;
+    if (op) params.set("op", op);
+    const actorFilter = $("auditActorFilter").value.trim();
+    if (actorFilter) params.set("actor_id", actorFilter);
+
+    try {
+      const rows = await apiFetch("/v1/audit?" + params.toString(), {
+        headers: makeHeaders(false)
+      });
+
+      // Actor summary chips (commit counts)
+      const counts = new Map();
+      rows.forEach((r) => {
+        if (r.op === "commit") {
+          counts.set(r.actor_id, (counts.get(r.actor_id) || 0) + 1);
+        }
+      });
+      const chipRow = $("actorSummaryChips");
+      clearEl(chipRow);
+      counts.forEach((cnt, aid) => {
+        const chip = makeEl("button", "chip" + (actorFilter === aid ? " active" : ""), aid + " (" + cnt + ")");
+        chip.type = "button";
+        chip.addEventListener("click", () => {
+          $("auditActorFilter").value = actorFilter === aid ? "" : aid;
+          loadAudit();
+        });
+        chipRow.appendChild(chip);
+      });
+
+      const tbody = $("auditBody");
+      clearEl(tbody);
+      if (!rows.length) {
+        const tr = makeEl("tr");
+        const td = makeEl("td", "", t("noAudit"));
+        td.colSpan = 7;
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      rows.forEach((r) => {
+        const tr = makeEl("tr");
+
+        const dt = new Date(r.ts);
+        const tdTime = makeEl("td", "mono", isNaN(dt.getTime()) ? r.ts : dt.toLocaleTimeString());
+        tdTime.title = r.ts;
+        tr.appendChild(tdTime);
+
+        const tdStatus = makeEl("td");
+        const ok = r.status === "ok";
+        tdStatus.appendChild(makeEl("span", "badge " + (ok ? "badge-ok" : "badge-err"), ok ? "OK" : "REJECTED"));
+        tr.appendChild(tdStatus);
+
+        tr.appendChild(makeEl("td", "mono", r.op));
+
+        const tdActor = makeEl("td");
+        tdActor.appendChild(makeEl("div", "mono", r.actor_id));
+        if (r.actor_type && r.actor_type !== "unknown") {
+          tdActor.appendChild(makeEl("span", "badge badge-default", r.actor_type));
+        }
+        tr.appendChild(tdActor);
+
+        tr.appendChild(makeEl("td", "mono", r.transport));
+
+        const tdDetail = makeEl("td", "mono");
+        if (r.prefix_hash) {
+          tdDetail.textContent = "hash=" + r.prefix_hash.slice(0, 8);
+          tdDetail.title = r.prefix_hash;
+        } else if (Array.isArray(r.node_ids) && r.node_ids.length) {
+          tdDetail.textContent = r.node_ids.join(", ");
+        } else {
+          tdDetail.textContent = "-";
+        }
+        if (r.error) {
+          tdDetail.appendChild(makeEl("div", "err-text", r.error));
+        }
+        tr.appendChild(tdDetail);
+
+        const lat = typeof r.latency_ms === "number" ? r.latency_ms.toFixed(2) + " ms" : "-";
+        tr.appendChild(makeEl("td", "mono", lat));
+
+        tbody.appendChild(tr);
+      });
+    } catch (e) {
+      const tbody = $("auditBody");
+      clearEl(tbody);
+      const tr = makeEl("tr");
+      const td = makeEl("td", "err-text", String(e.message || e));
+      td.colSpan = 7;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function initEvents() {
+    const savedActor = localStorage.getItem("yoondb_actor_id") || "user:web-ui";
+    $("actorInput").value = savedActor;
+    $("actorInput").addEventListener("change", () => {
+      localStorage.setItem("yoondb_actor_id", getActorId());
+    });
+
+    $("langToggle").addEventListener("click", () => {
+      state.lang = state.lang === "en" ? "ko" : "en";
+      localStorage.setItem("yoondb_lang", state.lang);
+      applyLang();
+      loadCards();
+    });
+
+    $("saveApiKeyBtn").addEventListener("click", () => {
+      sessionStorage.setItem("yoondb_api_key", $("apiKeyInput").value.trim());
+      loadCards();
+      runCompile();
+      loadAudit();
+    });
+
+    document.querySelectorAll("#typeSelector .type-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#typeSelector .type-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.selectedKind = btn.getAttribute("data-kind") || "constraint";
+        updateBodyPlaceholder();
+      });
+    });
+
+    $("saveCardBtn").addEventListener("click", saveCard);
+
+    document.querySelectorAll("#filterChips .chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll("#filterChips .chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        state.filterKind = chip.getAttribute("data-filter") || "";
+        loadCards();
+      });
+    });
+
+    $("cardSearch").addEventListener("input", () => {
+      clearTimeout($("cardSearch")._t);
+      $("cardSearch")._t = setTimeout(loadCards, 200);
+    });
+
+    $("compileQuery").addEventListener("input", scheduleCompile);
+    $("compileStyle").addEventListener("change", runCompile);
+    $("tokenBudget").addEventListener("input", () => {
+      $("tokenBudgetVal").textContent = $("tokenBudget").value;
+      scheduleCompile();
+    });
+    $("compileNowBtn").addEventListener("click", runCompile);
+
+    $("copyRawBtn").addEventListener("click", () => copyText(state.compiledText));
+    $("copyChatBtn").addEventListener("click", () => {
+      if (!state.compiledText) return;
+      copyText(t("copyPrefix") + state.compiledText);
+    });
+
+    $("auditOpFilter").addEventListener("change", loadAudit);
+    $("auditActorFilter").addEventListener("input", () => {
+      clearTimeout($("auditActorFilter")._t);
+      $("auditActorFilter")._t = setTimeout(loadAudit, 200);
+    });
+    $("auditRefreshBtn").addEventListener("click", loadAudit);
+    $("auditAutoRefresh").addEventListener("change", () => {
+      clearInterval(state.autoTimer);
+      state.autoTimer = null;
+      if ($("auditAutoRefresh").checked) {
+        state.autoTimer = setInterval(() => {
+          if (!document.hidden) loadAudit();
+        }, 5000);
+      }
+    });
+  }
+
+  async function boot() {
+    applyLang();
+    initEvents();
+    await loadHealth();
+    await Promise.all([loadCards(), runCompile(), loadAudit()]);
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>

@@ -24,7 +24,7 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 
 fn usage_text() -> &'static str {
     "Usage:\n\
-  yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--ollama-url <url> --model <name>]\n\
+  yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--no-ui] [--ollama-url <url> --model <name>]\n\
   yoondb audit --db <file.ydb> [--actor-id <id>] [--op <op>] [--limit 20] [--audit-log <path.jsonl>] [--endpoint <url>] [--api-key <key>] [--json]\n\
   yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n\
   yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n\
@@ -139,6 +139,7 @@ fn main() {
             let audit_log_path = arg_value(&args, "--audit-log").map(PathBuf::from);
             let no_audit_log = has_flag(&args, "--no-audit-log");
             let allow_anonymous_writes = has_flag(&args, "--allow-anonymous-writes");
+            let no_ui = has_flag(&args, "--no-ui");
             let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
                 (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
                 _ => None,
@@ -151,6 +152,7 @@ fn main() {
                 audit_log_path,
                 no_audit_log,
                 allow_anonymous_writes,
+                no_ui,
                 embedder,
             };
             let rt = tokio::runtime::Runtime::new().unwrap_or_else(|e| {

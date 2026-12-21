@@ -123,6 +123,9 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+pub const STUDIO_HTML: &str = include_str!("../assets/studio.html");
+pub const STUDIO_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:";
+
 #[derive(Debug, Clone)]
 pub struct ServeConfig {
     pub db_path: PathBuf,
@@ -132,6 +135,7 @@ pub struct ServeConfig {
     pub audit_log_path: Option<PathBuf>,
     pub no_audit_log: bool,
     pub allow_anonymous_writes: bool,
+    pub no_ui: bool,
     pub embedder: Option<EmbedderSpec>,
 }
 
@@ -142,6 +146,7 @@ pub struct AppState {
     pub audit: AuditLogger,
     pub api_key: Option<String>,
     pub allow_anonymous_writes: bool,
+    pub no_ui: bool,
     pub embedder: Option<EmbedderSpec>,
     pub mcp_client_info: Arc<RwLock<Option<String>>>,
 }
@@ -167,6 +172,7 @@ impl AppState {
             audit,
             api_key: cfg.api_key.clone().filter(|s| !s.trim().is_empty()),
             allow_anonymous_writes: cfg.allow_anonymous_writes,
+            no_ui: cfg.no_ui,
             embedder: cfg.embedder.clone(),
             mcp_client_info: Arc::new(RwLock::new(None)),
         };
@@ -178,6 +184,7 @@ pub fn build_router(state: AppState) -> Router {
     let protected = Router::new()
         .route("/v1/commit", post(handle_commit))
         .route("/v1/compile", post(handle_compile))
+        .route("/v1/nodes", get(handle_nodes))
         .route("/v1/audit", get(handle_audit))
         .route("/mcp", post(handle_mcp))
         .route_layer(middleware::from_fn_with_state(
@@ -185,10 +192,17 @@ pub fn build_router(state: AppState) -> Router {
             bearer_auth_middleware,
         ));
 
-    Router::new()
+    let mut router = Router::new()
         .route("/health", get(handle_health))
-        .merge(protected)
-        .with_state(state)
+        .merge(protected);
+
+    if !state.no_ui {
+        router = router
+            .route("/", get(handle_studio_ui))
+            .route("/index.html", get(handle_studio_ui));
+    }
+
+    router.with_state(state)
 }
 
 pub async fn run_server(cfg: ServeConfig) -> Result<(), String> {
@@ -205,6 +219,9 @@ pub async fn run_server(cfg: ServeConfig) -> Result<(), String> {
         cfg.db_path.display(),
         !cfg.allow_anonymous_writes
     );
+    if !cfg.no_ui {
+        eprintln!("Web UI: http://{addr}/");
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
@@ -258,13 +275,153 @@ async fn bearer_auth_middleware(
     next.run(req).await
 }
 
+async fn handle_studio_ui() -> Response {
+    (
+        StatusCode::OK,
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/html; charset=utf-8",
+            ),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (axum::http::header::X_FRAME_OPTIONS, "DENY"),
+            (axum::http::header::REFERRER_POLICY, "no-referrer"),
+            (axum::http::header::CONTENT_SECURITY_POLICY, STUDIO_CSP),
+        ],
+        STUDIO_HTML,
+    )
+        .into_response()
+}
+
 async fn handle_health(State(state): State<AppState>) -> Json<Value> {
     Json(json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "db": state.db_path.display().to_string(),
         "require_actor_id": !state.allow_anonymous_writes,
+        "auth_required": state.api_key.is_some(),
+        "ui_enabled": !state.no_ui,
     }))
+}
+
+async fn handle_nodes(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let branch = params
+        .get("branch")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("main");
+    let kind_filter = params
+        .get("kind")
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let q_filter = params
+        .get("q")
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    let limit = params
+        .get("limit")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(100)
+        .min(500);
+
+    let snap_res = {
+        let db = state.db.read().await;
+        if branch == "main" && db.branches().is_empty() {
+            Ok(None)
+        } else {
+            db.snapshot_branch(branch).map(Some)
+        }
+    };
+
+    let snap_opt = match snap_res {
+        Ok(s) => s,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    let Some(snap) = snap_opt else {
+        return (StatusCode::OK, Json(json!([]))).into_response();
+    };
+
+    let mut items: Vec<(i64, u64, String, Value)> = Vec::new();
+    for node in snap.nodes.into_values() {
+        let kind_str = serde_json::to_value(node.node_type)
+            .ok()
+            .and_then(|v| v.as_str().map(ToOwned::to_owned))
+            .unwrap_or_else(|| "note".to_string());
+        if let Some(ref kf) = kind_filter {
+            if kind_str.to_ascii_lowercase() != *kf {
+                continue;
+            }
+        }
+        let compact_text = node
+            .metadata
+            .get("compact_text")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        if let Some(ref qf) = q_filter {
+            let hay_title = node.title.to_ascii_lowercase();
+            let hay_content = node.content.to_ascii_lowercase();
+            let hay_summary = compact_text
+                .as_deref()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let hay_tags = node.tags.join(" ").to_ascii_lowercase();
+            if !hay_title.contains(qf)
+                && !hay_content.contains(qf)
+                && !hay_summary.contains(qf)
+                && !hay_tags.contains(qf)
+            {
+                continue;
+            }
+        }
+        let priority = node
+            .metadata
+            .get("priority")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0);
+        let actor_id = node
+            .metadata
+            .get("actor_id")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let actor_type = node
+            .metadata
+            .get("actor_type")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        let committed_at = node
+            .metadata
+            .get("committed_at")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+
+        let val = json!({
+            "id": node.id,
+            "kind": kind_str,
+            "title": node.title,
+            "content": node.content,
+            "tags": node.tags,
+            "priority": priority,
+            "compact_text": compact_text,
+            "actor_id": actor_id,
+            "actor_type": actor_type,
+            "committed_at": committed_at,
+        });
+        items.push((priority, node.updated_at_ms, node.id, val));
+    }
+
+    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)));
+    let out: Vec<Value> = items.into_iter().take(limit).map(|(_, _, _, v)| v).collect();
+    (StatusCode::OK, Json(out)).into_response()
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {

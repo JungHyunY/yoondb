@@ -38,6 +38,7 @@ async fn spawn_test_server(
         audit_log_path: None,
         no_audit_log: false,
         allow_anonymous_writes: false,
+        no_ui: false,
         embedder: None,
     };
     let (state, lock) = AppState::open(&cfg).expect("open AppState");
@@ -340,6 +341,7 @@ async fn serve_exclusive_file_lock_blocks_second_instance() {
         audit_log_path: None,
         no_audit_log: false,
         allow_anonymous_writes: false,
+        no_ui: false,
         embedder: None,
     };
     let (_state, lock) = AppState::open(&cfg).expect("first instance succeeds");
@@ -369,6 +371,7 @@ async fn serve_non_loopback_requires_api_key() {
         audit_log_path: None,
         no_audit_log: false,
         allow_anonymous_writes: false,
+        no_ui: false,
         embedder: None,
     };
     let err = AppState::open(&no_key_cfg).err().expect("must refuse 0.0.0.0 without key");
