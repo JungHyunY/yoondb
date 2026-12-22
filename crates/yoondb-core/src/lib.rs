@@ -5,6 +5,7 @@ pub mod engine;
 pub mod error;
 pub mod frame;
 pub mod model;
+pub mod repair;
 pub mod search;
 pub mod store;
 pub mod superblock;
@@ -27,6 +28,7 @@ pub use model::{
     CommitOp, CommitRecord, Edge, EdgeType, EmbedStatus, Node, NodeModification, NodeStatus,
     NodeType, Snapshot, SnapshotDiff, TxMutation,
 };
+pub use repair::{repair_database, RepairReport};
 pub use search::{tokenize, QueryFilter, QueryIr, SearchHit};
 pub use store::{CommitReceipt, CompactFrame, YoonStore};
 pub use superblock::{Superblock, DATA_START_OFFSET, SB_FLAG_RETIRED, SUPERBLOCK_SIZE};
