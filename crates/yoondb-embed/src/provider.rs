@@ -36,6 +36,7 @@ impl OllamaEmbedder {
     pub fn new(base_url: impl Into<String>, model: impl Into<String>, timeout_secs: u64) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(timeout_secs))
+            .timeout_connect(Duration::from_secs(timeout_secs))
             .build();
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
@@ -106,6 +107,7 @@ impl OpenAiCompatEmbedder {
     ) -> Self {
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(timeout_secs))
+            .timeout_connect(Duration::from_secs(timeout_secs))
             .build();
         Self {
             base_url: base_url.into().trim_end_matches('/').to_string(),
