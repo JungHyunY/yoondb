@@ -7,6 +7,9 @@ edition.workspace = true
 name = "yoondb"
 path = "src/main.rs"
 
+[features]
+local-embed = ["yoondb-embed/local"]
+
 [dependencies]
 axum = "0.8"
 fs2 = "0.4"

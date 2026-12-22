@@ -23,18 +23,66 @@ fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
 
+/// 지정한 Ollama, 지정한 내장 모델 폴더, 실행 파일 옆에 설치된 내장 모델 순으로 고른다.
 fn embedder_from_args(args: &[String]) -> Option<EmbedderSpec> {
     match (arg_value(args, "--ollama-url"), arg_value(args, "--model")) {
         (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
-        _ => None,
+        _ => local_embedder(arg_value(args, "--model-dir").map(PathBuf::from)),
     }
 }
 
+#[cfg(feature = "local-embed")]
+fn local_embedder(requested: Option<PathBuf>) -> Option<EmbedderSpec> {
+    let dir = match &requested {
+        Some(dir) => dir.clone(),
+        None => yoondb_embed::LocalEmbedder::default_dir().filter(|d| d.is_dir())?,
+    };
+    match yoondb_embed::LocalEmbedder::load(&dir) {
+        Ok(model) => Some(EmbedderSpec::Local(std::sync::Arc::new(model))),
+        Err(e) if requested.is_none() => {
+            eprintln!("{e}; searching by words only");
+            None
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            process::exit(1);
+        }
+    }
+}
+
+#[cfg(not(feature = "local-embed"))]
+fn local_embedder(requested: Option<PathBuf>) -> Option<EmbedderSpec> {
+    if requested.is_some() {
+        eprintln!("{NO_LOCAL_EMBED}");
+        process::exit(1);
+    }
+    None
+}
+
+#[cfg(feature = "local-embed")]
+fn install_model(args: &[String]) -> Result<String, String> {
+    let dir = arg_value(args, "--model-dir")
+        .map(PathBuf::from)
+        .or_else(yoondb_embed::LocalEmbedder::default_dir)
+        .ok_or("cannot find the program folder: pass --model-dir")?;
+    yoondb_embed::install_model(&dir).map_err(|e| e.to_string())?;
+    Ok(format!("KoEn-E5-Tiny (Apache-2.0) is ready in {}", dir.display()))
+}
+
+#[cfg(not(feature = "local-embed"))]
+fn install_model(_args: &[String]) -> Result<String, String> {
+    Err(NO_LOCAL_EMBED.to_string())
+}
+
+#[cfg(not(feature = "local-embed"))]
+const NO_LOCAL_EMBED: &str = "this build has no built-in embedding model (build with --features local-embed)";
+
 fn usage_text() -> &'static str {
     "Usage:\n\
-  yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--no-ui] [--require-approval] [--ollama-url <url> --model <name>]\n\
+  yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--no-ui] [--require-approval] [--model-dir <dir> | --ollama-url <url> --model <name>]\n\
   yoondb audit --db <file.ydb> [--actor-id <id>] [--op <op>] [--limit 20] [--audit-log <path.jsonl>] [--endpoint <url>] [--api-key <key>] [--json]\n\
-  yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n\
+  yoondb mcp --db <file.ydb> [--model-dir <dir> | --ollama-url <url> --model <name>]\n\
+  yoondb install-model [--model-dir <dir>] (downloads the built-in Korean/English embedding model next to the program; used automatically from then on)\n\
   yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n\
   yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]\n\
   yoondb compact --db <file.ydb> [--drop-history] [--no-backup] [--actor-id <id>] [--endpoint <url>] [--api-key <key>] (--drop-history keeps only each branch's current state and writes <db>.pre-compact-<ts>.bak first)\n\
@@ -141,6 +189,13 @@ fn main() {
         "--help" | "-h" => {
             println!("{}", usage_text());
         }
+        "install-model" => match install_model(&args) {
+            Ok(message) => println!("{message}"),
+            Err(e) => {
+                eprintln!("install-model error: {e}");
+                process::exit(1);
+            }
+        },
         "serve" => {
             let host = arg_value(&args, "--host").unwrap_or_else(|| "127.0.0.1".to_string());
             let port: u16 = arg_value(&args, "--port")
@@ -497,7 +552,7 @@ fn main() {
                 process::exit(1);
             }
 
-            let embedder = embedder_from_args(&args);
+            let embedder = if cmd == "commit" { None } else { embedder_from_args(&args) };
             let cfg = McpConfig { db_path, embedder };
             match dispatch_tool(&cfg, tool, json_args) {
                 Ok(out) => println!("{out}"),

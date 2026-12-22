@@ -14,6 +14,9 @@ pub enum EmbedError {
     #[error("response parse error: {0}")]
     Parse(String),
 
+    #[error("built-in embedding failed: {0}")]
+    Local(String),
+
     #[error("embedding count mismatch: expected {expected}, got {actual}")]
     CountMismatch { expected: usize, actual: usize },
 }

@@ -1,6 +1,10 @@
+#[cfg(feature = "local")]
+pub mod local;
 pub mod provider;
 pub mod sync;
 
+#[cfg(feature = "local")]
+pub use local::{install_model, LocalEmbedder};
 pub use provider::{
     EmbedError, EmbedResult, EmbeddingProvider, OllamaEmbedder, OpenAiCompatEmbedder,
 };

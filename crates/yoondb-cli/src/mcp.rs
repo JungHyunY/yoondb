@@ -26,12 +26,16 @@ pub enum EmbedderSpec {
         model: String,
         api_key: Option<String>,
     },
+    #[cfg(feature = "local-embed")]
+    Local(std::sync::Arc<yoondb_embed::LocalEmbedder>),
 }
 
 impl EmbedderSpec {
     pub fn model(&self) -> &str {
         match self {
             EmbedderSpec::Ollama { model, .. } | EmbedderSpec::OpenAi { model, .. } => model,
+            #[cfg(feature = "local-embed")]
+            EmbedderSpec::Local(model) => model.model_id(),
         }
     }
 
@@ -50,6 +54,8 @@ impl EmbedderSpec {
                 api_key.clone(),
                 timeout_secs,
             )),
+            #[cfg(feature = "local-embed")]
+            EmbedderSpec::Local(model) => Box::new(model.clone()),
         }
     }
 }

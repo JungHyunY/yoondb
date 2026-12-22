@@ -227,5 +227,6 @@ async fn handle_health(State(state): State<AppState>) -> Json<Value> {
         "auth_required": state.api_key.is_some(),
         "ui_enabled": !state.no_ui,
         "require_approval": state.require_approval,
+        "embed_model": state.embedder.as_ref().map(EmbedderSpec::model),
     }))
 }
