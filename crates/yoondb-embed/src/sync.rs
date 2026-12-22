@@ -121,13 +121,13 @@ pub fn query_with_text(
     if ir.semantic_vector.is_none() {
         if let (Some(text), Some(prov)) = (semantic_text, provider) {
             if !text.trim().is_empty() {
-                match prov.embed_batch(&[text.to_string()]) {
-                    Ok(mut vecs) if !vecs.is_empty() => {
-                        ir.semantic_vector = Some(vecs.remove(0));
+                match prov.embed_query(text) {
+                    Ok(vector) => {
+                        ir.semantic_vector = Some(vector);
                         ir.model_id = Some(prov.model_id().to_string());
                         used_semantic = true;
                     }
-                    Ok(_) | Err(_) => {
+                    Err(_) => {
                         ir.semantic_vector = None;
                         degraded_offline = true;
                     }
@@ -157,13 +157,13 @@ pub fn query_with_text_lock_free<P: AsRef<Path>>(
     if ir.semantic_vector.is_none() {
         if let (Some(text), Some(prov)) = (semantic_text, provider) {
             if !text.trim().is_empty() {
-                match prov.embed_batch(&[text.to_string()]) {
-                    Ok(mut vecs) if !vecs.is_empty() => {
-                        ir.semantic_vector = Some(vecs.remove(0));
+                match prov.embed_query(text) {
+                    Ok(vector) => {
+                        ir.semantic_vector = Some(vector);
                         ir.model_id = Some(prov.model_id().to_string());
                         used_semantic = true;
                     }
-                    Ok(_) | Err(_) => {
+                    Err(_) => {
                         ir.semantic_vector = None;
                         degraded_offline = true;
                     }
@@ -194,12 +194,12 @@ pub fn compile_context_lock_free<P: AsRef<Path>>(
         let text_opt = semantic_text.or(req.query.as_deref());
         if let (Some(text), Some(prov)) = (text_opt, provider) {
             if !text.trim().is_empty() {
-                match prov.embed_batch(&[text.to_string()]) {
-                    Ok(mut vecs) if !vecs.is_empty() => {
-                        req.query_vector = Some(vecs.remove(0));
+                match prov.embed_query(text) {
+                    Ok(vector) => {
+                        req.query_vector = Some(vector);
                         req.model_id = Some(prov.model_id().to_string());
                     }
-                    Ok(_) | Err(_) => {
+                    Err(_) => {
                         req.query_vector = None;
                         degraded_offline = true;
                     }

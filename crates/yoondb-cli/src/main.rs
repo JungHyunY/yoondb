@@ -23,6 +23,13 @@ fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
 
+fn embedder_from_args(args: &[String]) -> Option<EmbedderSpec> {
+    match (arg_value(args, "--ollama-url"), arg_value(args, "--model")) {
+        (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
+        _ => None,
+    }
+}
+
 fn usage_text() -> &'static str {
     "Usage:\n\
   yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--no-ui] [--require-approval] [--ollama-url <url> --model <name>]\n\
@@ -144,10 +151,7 @@ fn main() {
             let allow_anonymous_writes = has_flag(&args, "--allow-anonymous-writes");
             let no_ui = has_flag(&args, "--no-ui");
             let require_approval = has_flag(&args, "--require-approval");
-            let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
-                (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
-                _ => None,
-            };
+            let embedder = embedder_from_args(&args);
             let cfg = ServeConfig {
                 db_path,
                 host,
@@ -234,10 +238,7 @@ fn main() {
                 eprintln!("{e}");
                 process::exit(1);
             }
-            let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
-                (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
-                _ => None,
-            };
+            let embedder = embedder_from_args(&args);
             let cfg = McpConfig { db_path, embedder };
             let stdin = io::stdin();
             let stdout = io::stdout();
@@ -496,10 +497,7 @@ fn main() {
                 process::exit(1);
             }
 
-            let embedder = match (arg_value(&args, "--ollama-url"), arg_value(&args, "--model")) {
-                (Some(base_url), Some(model)) => Some(EmbedderSpec::Ollama { base_url, model }),
-                _ => None,
-            };
+            let embedder = embedder_from_args(&args);
             let cfg = McpConfig { db_path, embedder };
             match dispatch_tool(&cfg, tool, json_args) {
                 Ok(out) => println!("{out}"),

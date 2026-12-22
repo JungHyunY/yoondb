@@ -422,7 +422,7 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
                 serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
             parsed.validate()?;
             let embedded = cfg.build_provider().and_then(|p| {
-                let vector = p.embed_batch(std::slice::from_ref(&parsed.query)).ok()?.into_iter().next()?;
+                let vector = p.embed_query(&parsed.query).ok()?;
                 Some((p.model_id().to_string(), vector))
             });
             let db = YoonDb::open_read_only(&cfg.db_path).map_err(|e| e.to_string())?;

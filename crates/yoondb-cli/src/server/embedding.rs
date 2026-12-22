@@ -54,7 +54,7 @@ pub(super) async fn embed_query(state: &AppState, text: &str) -> Option<(String,
     let text = text.to_string();
     let embedded = tokio::task::spawn_blocking(move || {
         let provider = spec.build_provider(QUERY_TIMEOUT_SECS);
-        let vector = provider.embed_batch(&[text]).ok()?.into_iter().next()?;
+        let vector = provider.embed_query(&text).ok()?;
         Some((provider.model_id().to_string(), vector))
     })
     .await

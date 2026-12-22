@@ -22,7 +22,15 @@ pub type EmbedResult<T> = std::result::Result<T, EmbedError>;
 
 pub trait EmbeddingProvider {
     fn model_id(&self) -> &str;
+    /// 저장할 글을 임베딩한다.
     fn embed_batch(&self, texts: &[String]) -> EmbedResult<Vec<Vec<f32>>>;
+
+    /// 검색 질문을 임베딩한다. 질문과 글을 다르게 다루는 모델만 재정의한다.
+    fn embed_query(&self, text: &str) -> EmbedResult<Vec<f32>> {
+        self.embed_batch(&[text.to_string()])?
+            .pop()
+            .ok_or(EmbedError::CountMismatch { expected: 1, actual: 0 })
+    }
 }
 
 /// Ollama /api/embed (로컬 또는 Tailscale 원격 노드 지원)
