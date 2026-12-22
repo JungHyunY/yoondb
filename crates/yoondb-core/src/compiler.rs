@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 use crate::model::{Edge, EdgeType, Node, NodeStatus, NodeType};
-use crate::search::{execute_query, QueryFilter, QueryIr};
+use crate::search::{execute_query_with, LexCache, QueryFilter, QueryIr};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -285,6 +285,27 @@ pub fn compile_context_from_state(
     vectors: &HashMap<(u64, String), Vec<half::f16>>,
     req: &CompileRequest,
 ) -> Result<CompiledContext> {
+    compile_context_from_state_cached(
+        nodes_by_lsn,
+        edges_by_lsn,
+        state_nodes,
+        state_edges,
+        vectors,
+        req,
+        None,
+    )
+}
+
+/// `compile_context_from_state`와 동일하되 LSN별 토큰 통계 캐시를 재사용한다.
+pub fn compile_context_from_state_cached(
+    nodes_by_lsn: &HashMap<u64, Node>,
+    edges_by_lsn: &HashMap<u64, Edge>,
+    state_nodes: &std::collections::BTreeMap<String, u64>,
+    state_edges: &std::collections::BTreeMap<String, u64>,
+    vectors: &HashMap<(u64, String), Vec<half::f16>>,
+    req: &CompileRequest,
+    lex_cache: Option<&LexCache>,
+) -> Result<CompiledContext> {
     let t0 = std::time::Instant::now();
     let prof = req.profile.spec();
     let format = req.format.unwrap_or(prof.format);
@@ -379,6 +400,7 @@ pub fn compile_context_from_state(
             vec![NodeType::Antipattern],
             fetch_limit,
             &seen_ids,
+            lex_cache,
         )
     } else {
         Vec::new()
@@ -428,6 +450,7 @@ pub fn compile_context_from_state(
             vec![NodeType::Exemplar],
             max_exemplars,
             &seen_ids,
+            lex_cache,
         )
     } else {
         Vec::new()
@@ -451,6 +474,7 @@ pub fn compile_context_from_state(
             ],
             core_limit,
             &seen_ids,
+            lex_cache,
         )
     } else {
         Vec::new()
@@ -806,12 +830,12 @@ fn query_channel(
     kinds: Vec<NodeType>,
     limit: usize,
     exclude_ids: &HashSet<String>,
+    lex_cache: Option<&LexCache>,
 ) -> Vec<Node> {
-    let candidates: Vec<(u64, Node)> = active_nodes
+    let candidates = active_nodes
         .iter()
         .filter(|(id, _)| !exclude_ids.contains(*id))
-        .map(|(_, pair)| pair.clone())
-        .collect();
+        .map(|(_, (lsn, node))| (*lsn, node));
 
     let ir = QueryIr {
         branch: req.branch.clone(),
@@ -833,7 +857,7 @@ fn query_channel(
         limit,
     };
 
-    execute_query(candidates, vectors, &ir)
+    execute_query_with(candidates, vectors, &ir, lex_cache)
         .into_iter()
         .map(|hit| hit.node)
         .collect()

@@ -25,6 +25,7 @@ use yoondb_core::{
     TxMutation, YoonDb, NODE_STATUS_ACTIVE, NODE_STATUS_ARCHIVED,
 };
 
+use crate::maintenance::run_compact;
 use crate::mcp::{tool_definitions, EmbedderSpec, McpConfig};
 
 pub const MISSING_ACTOR_ID_MSG: &str =
@@ -210,6 +211,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/compile", post(handle_compile))
         .route("/v1/query", post(handle_query))
         .route("/v1/stats", get(handle_stats))
+        .route("/v1/compact", post(handle_compact))
         .route("/v1/nodes", get(handle_nodes))
         .route("/v1/nodes/{id}", put(handle_update_node))
         .route("/v1/nodes/{id}/archive", post(handle_archive_node))
@@ -1692,6 +1694,93 @@ async fn handle_commit(
             Json(json!({ "error": err })),
         )
             .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct HttpCompactRequest {
+    #[serde(default)]
+    drop_history: bool,
+    #[serde(default)]
+    no_backup: bool,
+    #[serde(default)]
+    actor_id: Option<String>,
+    #[serde(default)]
+    actor_type: Option<ActorType>,
+    #[serde(default)]
+    session_id: Option<String>,
+}
+
+/// 컴팩션은 파일 전체를 다시 쓰는 쓰기 작업이므로 커밋과 같은 actor 규칙과 감사 로그를 적용한다.
+async fn handle_compact(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(parsed): Json<HttpCompactRequest>,
+) -> Response {
+    let started = Instant::now();
+    let actor = resolve_actor_context(
+        parsed.actor_id.as_deref(),
+        parsed.actor_type,
+        parsed.session_id.as_deref(),
+        &headers,
+        None,
+        "http",
+        true,
+        state.allow_anonymous_writes,
+    );
+
+    let (actor, outcome) = match actor {
+        Ok(actor) => {
+            let outcome = {
+                let mut db = state.db.write().await;
+                run_compact(&mut db, &state.db_path, parsed.drop_history, !parsed.no_backup)
+            };
+            (actor, outcome)
+        }
+        Err(err_msg) => (
+            ActorContext {
+                actor_id: "<missing>".to_string(),
+                actor_type: ActorType::Unknown,
+                session_id: header_str(&headers, "x-yoondb-session-id").map(ToOwned::to_owned),
+                transport: "http".to_string(),
+            },
+            Err(err_msg),
+        ),
+    };
+    let rejected_actor = actor.actor_id == "<missing>";
+
+    let _ = state.audit.log(&AuditRecord {
+        ts: rfc3339_utc_now(),
+        op: if parsed.drop_history {
+            "compact_drop_history".to_string()
+        } else {
+            "compact".to_string()
+        },
+        transport: actor.transport.clone(),
+        actor_id: actor.actor_id.clone(),
+        actor_type: actor.actor_type,
+        session_id: actor.session_id.clone(),
+        node_ids: Vec::new(),
+        node_count: 0,
+        prefix_hash: None,
+        status: if outcome.is_ok() { "ok" } else { "error" }.to_string(),
+        error: outcome.as_ref().err().cloned(),
+        latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+    });
+
+    match outcome {
+        Ok(mut val) => {
+            val["actor_id"] = json!(actor.actor_id);
+            (StatusCode::OK, Json(val)).into_response()
+        }
+        Err(err) => {
+            let code = if rejected_actor {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            (code, Json(json!({ "error": err }))).into_response()
+        }
     }
 }
 

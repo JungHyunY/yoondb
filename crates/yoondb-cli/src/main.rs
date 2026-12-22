@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process;
 use std::str::FromStr;
 
+use yoondb_cli::maintenance::{run_compact, run_repair, with_repair_hint};
 use yoondb_cli::mcp::{dispatch_tool, handle_stdio, EmbedderSpec, McpConfig};
 use yoondb_cli::server::{check_not_served, run_server, ServeConfig};
 use yoondb_core::{
@@ -29,6 +30,8 @@ fn usage_text() -> &'static str {
   yoondb mcp --db <file.ydb> [--ollama-url <url> --model <name>]\n\
   yoondb capsule --db <file.ydb> [--branch main] [--from <id> --to <id>]\n\
   yoondb sync --db <file.ydb> --ollama-url <url> --model <name> [--branch main]\n\
+  yoondb compact --db <file.ydb> [--drop-history] [--no-backup] [--actor-id <id>] [--endpoint <url>] [--api-key <key>] (--drop-history keeps only each branch's current state and writes <db>.pre-compact-<ts>.bak first)\n\
+  yoondb repair --db <file.ydb> (truncates at the first damaged frame; the original is kept as <db>.corrupt-<ts>.bak)\n\
   yoondb commit --db <file.ydb> --json <json|-> [--compact-text <text>] [--actor-id <id>] [--actor-type <type>] [--session-id <id>] [--require-actor-id] [--endpoint <url>] [--api-key <key>] (single-node --compact-text only; use per-node metadata.compact_text for batches)\n\
   yoondb query --db <file.ydb> --json <json|->\n\
   yoondb compile --db <file.ydb> [--json <json|->] [--profile agent|small_llm|compact] [--format markdown|dense|xml] [--max-per-tag N] [--no-1hop] [--stable-prefix] [--actor-id <id>] [--actor-type <type>] [--session-id <id>] [--endpoint <url>] [--api-key <key>]"
@@ -247,7 +250,7 @@ fn main() {
                 process::exit(1);
             }
             let db = YoonDb::open(&db_path).unwrap_or_else(|e| {
-                eprintln!("open error: {e}");
+                eprintln!("{}", with_repair_hint(&format!("open error: {e}"), &db_path));
                 process::exit(1);
             });
             let from = arg_value(&args, "--from").and_then(|s| s.parse::<u64>().ok());
@@ -257,6 +260,53 @@ fn main() {
                 _ => render_snapshot_capsule(&branch, &db.snapshot_branch(&branch).unwrap()),
             };
             println!("{md}");
+        }
+        "compact" => {
+            let drop_history = has_flag(&args, "--drop-history");
+            let backup = !has_flag(&args, "--no-backup");
+            let result = match &endpoint {
+                Some(ep) => http_proxy_post(
+                    ep,
+                    "/v1/compact",
+                    api_key.as_deref(),
+                    actor_id_arg.as_deref(),
+                    actor_type_arg.as_deref(),
+                    session_id_arg.as_deref(),
+                    &serde_json::json!({ "drop_history": drop_history, "no_backup": !backup }),
+                ),
+                None => check_not_served(&db_path).and_then(|()| {
+                    if !db_path.exists() {
+                        return Err(format!("database not found: {}", db_path.display()));
+                    }
+                    let mut db = YoonDb::open(&db_path)
+                        .map_err(|e| with_repair_hint(&format!("open error: {e}"), &db_path))?;
+                    run_compact(&mut db, &db_path, drop_history, backup)
+                        .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                }),
+            };
+            match result {
+                Ok(out) => println!("{out}"),
+                Err(e) => {
+                    eprintln!("compact error: {e}");
+                    process::exit(1);
+                }
+            }
+        }
+        "repair" => {
+            let result = check_not_served(&db_path).and_then(|()| {
+                if !db_path.exists() {
+                    return Err(format!("database not found: {}", db_path.display()));
+                }
+                run_repair(&db_path)
+                    .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+            });
+            match result {
+                Ok(out) => println!("{out}"),
+                Err(e) => {
+                    eprintln!("repair error: {e}");
+                    process::exit(1);
+                }
+            }
         }
         "sync" => {
             if let Err(e) = check_not_served(&db_path) {
@@ -452,7 +502,7 @@ fn main() {
             match dispatch_tool(&cfg, tool, json_args) {
                 Ok(out) => println!("{out}"),
                 Err(e) => {
-                    eprintln!("{tool} error: {e}");
+                    eprintln!("{}", with_repair_hint(&format!("{tool} error: {e}"), &cfg.db_path));
                     process::exit(1);
                 }
             }

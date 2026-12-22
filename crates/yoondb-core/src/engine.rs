@@ -1,22 +1,49 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use half::f16;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, YoonError};
-use crate::frame::FrameType;
+use crate::frame::{FrameRecord, FrameType};
 use crate::model::{
     CommitOp, CommitRecord, Edge, EmbedStatus, Node, NodeModification, Snapshot, SnapshotDiff,
     TxMutation,
 };
-use crate::search::{execute_query, QueryIr, SearchHit};
-use crate::store::{CommitReceipt, YoonStore};
+use crate::search::{execute_query_with, LexCache, QueryIr, SearchHit};
+use crate::store::{CommitReceipt, CompactFrame, YoonStore};
 use crate::vector::VectorPatch;
 
 struct LsnState {
     nodes: BTreeMap<String, u64>,
     edges: BTreeMap<String, u64>,
+}
+
+struct FrameIndex {
+    nodes_by_lsn: HashMap<u64, Node>,
+    edges_by_lsn: HashMap<u64, Edge>,
+    vectors: HashMap<(u64, String), Vec<f16>>,
+    commits: HashMap<u64, CommitRecord>,
+    branches: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompactOptions {
+    /// true면 각 브랜치의 현재 상태만 남기고 과거 커밋 이력을 버린다 (시간여행 불가).
+    #[serde(default)]
+    pub drop_history: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompactReport {
+    pub drop_history: bool,
+    pub bytes_before: u64,
+    pub bytes_after: u64,
+    pub frames_before: usize,
+    pub frames_after: usize,
+    pub commits_before: usize,
+    pub commits_after: usize,
 }
 
 pub struct YoonDb {
@@ -26,6 +53,7 @@ pub struct YoonDb {
     vectors: HashMap<(u64, String), Vec<f16>>, // (node_lsn, model_id) -> L2-normalized f16
     commits: HashMap<u64, CommitRecord>,
     branches: BTreeMap<String, u64>,
+    lex_cache: LexCache,
 }
 
 impl YoonDb {
@@ -44,8 +72,19 @@ impl YoonDb {
     }
 
     fn from_store(mut store: YoonStore) -> Result<Self> {
-        let frames = store.read_all_frames()?;
+        let index = Self::index_frames(store.read_all_frames()?)?;
+        Ok(Self {
+            store,
+            nodes_by_lsn: index.nodes_by_lsn,
+            edges_by_lsn: index.edges_by_lsn,
+            vectors: index.vectors,
+            commits: index.commits,
+            branches: index.branches,
+            lex_cache: LexCache::default(),
+        })
+    }
 
+    fn index_frames(frames: Vec<FrameRecord>) -> Result<FrameIndex> {
         let mut nodes_by_lsn = HashMap::new();
         let mut edges_by_lsn = HashMap::new();
         let mut vectors = HashMap::new();
@@ -75,14 +114,171 @@ impl YoonDb {
             }
         }
 
-        Ok(Self {
-            store,
+        Ok(FrameIndex {
             nodes_by_lsn,
             edges_by_lsn,
             vectors,
             commits,
             branches,
         })
+    }
+
+    /// 현재 확정 상태를 `dest`에 그대로 복사한다 (열려 있는 핸들로 읽으므로 잠금 충돌이 없다).
+    pub fn backup_to(&mut self, dest: &Path) -> Result<u64> {
+        self.store.copy_to(dest)
+    }
+
+    /// 죽은 프레임을 제거한 새 파일로 원자적으로 교체한다.
+    ///
+    /// 기본은 모든 커밋 이력을 보존하고 중복 벡터 패치, 미참조 프레임, 체크포인트만 제거한다.
+    /// `drop_history`면 브랜치별 HEAD 상태를 커밋 1개로 축약한다. HEAD 커밋 ID와 LSN은 유지된다.
+    pub fn compact(&mut self, opts: &CompactOptions) -> Result<CompactReport> {
+        if self.store.is_read_only() {
+            return Err(YoonError::ReadOnly);
+        }
+
+        let frames = self.store.read_all_frames()?;
+        let bytes_before = self.store.superblock().valid_file_len;
+        let frames_before = frames.len();
+        let commits_before = self.commits.len();
+
+        let mut squashed: HashMap<u64, CommitRecord> = HashMap::new();
+        let mut live_nodes: HashSet<u64> = HashSet::new();
+        let mut live_edges: HashSet<u64> = HashSet::new();
+
+        if opts.drop_history {
+            for (branch, &head) in &self.branches {
+                let state = self.resolve_lsn_state(head)?;
+                let original = self.commit_record(head)?;
+                let mut ops = Vec::with_capacity(state.nodes.len() + state.edges.len());
+                for (node_id, &lsn) in &state.nodes {
+                    live_nodes.insert(lsn);
+                    ops.push(CommitOp::UpsertNode {
+                        node_id: node_id.clone(),
+                        lsn,
+                    });
+                }
+                for (edge_id, &lsn) in &state.edges {
+                    live_edges.insert(lsn);
+                    ops.push(CommitOp::UpsertEdge {
+                        edge_id: edge_id.clone(),
+                        lsn,
+                    });
+                }
+                squashed.insert(
+                    head,
+                    CommitRecord {
+                        commit_id: head,
+                        parent_id: None,
+                        branch: branch.clone(),
+                        timestamp_ms: original.timestamp_ms,
+                        message: original.message.clone(),
+                        ops,
+                    },
+                );
+            }
+        } else {
+            for commit in self.commits.values() {
+                for op in &commit.ops {
+                    match op {
+                        CommitOp::UpsertNode { lsn, .. } => {
+                            live_nodes.insert(*lsn);
+                        }
+                        CommitOp::UpsertEdge { lsn, .. } => {
+                            live_edges.insert(*lsn);
+                        }
+                        CommitOp::DeleteNode { .. } | CommitOp::DeleteEdge { .. } => {}
+                    }
+                }
+            }
+        }
+
+        // 같은 (node_lsn, model_id)에 대한 벡터 패치는 마지막 프레임만 유효하다.
+        let mut last_vector_frame: HashMap<(u64, String), u64> = HashMap::new();
+        for frame in &frames {
+            if frame.header.frame_type == FrameType::VectorPatch {
+                let patch = VectorPatch::decode(&frame.payload)?;
+                last_vector_frame.insert((patch.node_lsn, patch.model_id), frame.header.lsn);
+            }
+        }
+
+        let mut kept: Vec<CompactFrame> = Vec::with_capacity(frames.len());
+        for frame in frames {
+            let lsn = frame.header.lsn;
+            let payload = match frame.header.frame_type {
+                FrameType::Node if live_nodes.contains(&lsn) => frame.payload,
+                FrameType::Edge if live_edges.contains(&lsn) => frame.payload,
+                FrameType::Commit if !opts.drop_history => frame.payload,
+                FrameType::Commit => match squashed.get(&lsn) {
+                    Some(record) => serde_json::to_vec(record)?,
+                    None => continue,
+                },
+                FrameType::VectorPatch => {
+                    let patch = VectorPatch::decode(&frame.payload)?;
+                    let is_latest =
+                        last_vector_frame.get(&(patch.node_lsn, patch.model_id)) == Some(&lsn);
+                    if is_latest && live_nodes.contains(&patch.node_lsn) {
+                        frame.payload
+                    } else {
+                        continue;
+                    }
+                }
+                FrameType::Node | FrameType::Edge | FrameType::Checkpoint => continue,
+            };
+            kept.push(CompactFrame {
+                frame_type: frame.header.frame_type,
+                flags: frame.header.flags,
+                lsn,
+                payload,
+            });
+        }
+        let frames_after = kept.len();
+
+        let tmp_path = self.store.write_compacted_file(&kept)?;
+        drop(kept);
+
+        if let Err(e) = self.verify_compacted_file(&tmp_path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(e);
+        }
+
+        self.store.swap_in_compacted_file(&tmp_path)?;
+
+        let index = Self::index_frames(self.store.read_all_frames()?)?;
+        self.nodes_by_lsn = index.nodes_by_lsn;
+        self.edges_by_lsn = index.edges_by_lsn;
+        self.vectors = index.vectors;
+        self.commits = index.commits;
+        self.branches = index.branches;
+        self.lex_cache = LexCache::default();
+
+        Ok(CompactReport {
+            drop_history: opts.drop_history,
+            bytes_before,
+            bytes_after: self.store.superblock().valid_file_len,
+            frames_before,
+            frames_after,
+            commits_before,
+            commits_after: self.commits.len(),
+        })
+    }
+
+    /// 교체 전에 임시 파일을 독립적으로 다시 읽어, 모든 브랜치 HEAD 상태가 원본과 같은지 확인한다.
+    fn verify_compacted_file(&self, tmp_path: &Path) -> Result<()> {
+        let candidate = Self::open_read_only(tmp_path)?;
+        if candidate.branches != self.branches {
+            return Err(YoonError::CompactionVerifyFailed(
+                "branch heads differ".to_string(),
+            ));
+        }
+        for (branch, &head) in &self.branches {
+            if candidate.snapshot_at(head)? != self.snapshot_at(head)? {
+                return Err(YoonError::CompactionVerifyFailed(format!(
+                    "snapshot of branch '{branch}' differs"
+                )));
+            }
+        }
+        Ok(())
     }
 
     pub fn branches(&self) -> &BTreeMap<String, u64> {
@@ -293,10 +489,15 @@ impl YoonDb {
                 .nodes_by_lsn
                 .get(&lsn)
                 .ok_or(YoonError::MissingFrameLsn(lsn))?;
-            candidates.push((lsn, node.clone()));
+            candidates.push((lsn, node));
         }
 
-        Ok(execute_query(candidates, &self.vectors, ir))
+        Ok(execute_query_with(
+            candidates,
+            &self.vectors,
+            ir,
+            Some(&self.lex_cache),
+        ))
     }
 
     /// 결정론적 토큰 예산 기반 4-섹션 컨텍스트 컴파일러 (v0.2)
@@ -340,13 +541,14 @@ impl YoonDb {
         };
 
         let state = self.resolve_lsn_state(target_commit)?;
-        crate::compiler::compile_context_from_state(
+        crate::compiler::compile_context_from_state_cached(
             &self.nodes_by_lsn,
             &self.edges_by_lsn,
             &state.nodes,
             &state.edges,
             &self.vectors,
             req,
+            Some(&self.lex_cache),
         )
     }
 

@@ -5,6 +5,10 @@ pub const DATA_START_OFFSET: u64 = (SUPERBLOCK_SIZE * 2) as u64; // 0x2000
 pub const MAGIC: [u8; 8] = *b"YDB1\0\0\0\0";
 pub const FORMAT_VERSION: u16 = 1;
 
+/// 컴팩션으로 교체되어 더 이상 경로에 연결되지 않은 파일임을 표시한다.
+/// 교체 이전에 핸들을 열고 잠금을 기다리던 쓰기 프로세스가 이 플래그를 보고 경로를 다시 연다.
+pub const SB_FLAG_RETIRED: u16 = 0x0001;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Superblock {
     pub format_version: u16,
