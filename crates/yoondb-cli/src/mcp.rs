@@ -27,17 +27,11 @@ pub enum EmbedderSpec {
     },
 }
 
-#[derive(Debug, Clone)]
-pub struct McpConfig {
-    pub db_path: PathBuf,
-    pub embedder: Option<EmbedderSpec>,
-}
-
-impl McpConfig {
-    pub fn build_provider(&self) -> Option<Box<dyn EmbeddingProvider>> {
-        self.embedder.as_ref().map(|spec| match spec {
+impl EmbedderSpec {
+    pub fn build_provider(&self, timeout_secs: u64) -> Box<dyn EmbeddingProvider> {
+        match self {
             EmbedderSpec::Ollama { base_url, model } => {
-                Box::new(OllamaEmbedder::new(base_url, model, 15)) as Box<dyn EmbeddingProvider>
+                Box::new(OllamaEmbedder::new(base_url, model, timeout_secs))
             }
             EmbedderSpec::OpenAi {
                 base_url,
@@ -47,9 +41,21 @@ impl McpConfig {
                 base_url,
                 model,
                 api_key.clone(),
-                15,
-            )) as Box<dyn EmbeddingProvider>,
-        })
+                timeout_secs,
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct McpConfig {
+    pub db_path: PathBuf,
+    pub embedder: Option<EmbedderSpec>,
+}
+
+impl McpConfig {
+    pub fn build_provider(&self) -> Option<Box<dyn EmbeddingProvider>> {
+        self.embedder.as_ref().map(|spec| spec.build_provider(15))
     }
 }
 
