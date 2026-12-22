@@ -129,6 +129,7 @@ pub(super) async fn execute_commit(
         let mut db = state.db.write().await;
         db.commit(&parsed.branch, parsed.message, mutations)
     };
+    state.embed.wake();
     let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     match res {

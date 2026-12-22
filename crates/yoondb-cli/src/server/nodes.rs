@@ -358,6 +358,7 @@ pub(super) async fn handle_update_node(
     };
 
     let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
+    state.embed.wake();
     match result {
         Ok(updated_node) => {
             let _ = state.audit.log(&AuditRecord {
@@ -526,6 +527,7 @@ async fn handle_status_transition(
     };
 
     let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
+    state.embed.wake();
     match transition_res {
         Ok(changed) => {
             if changed {

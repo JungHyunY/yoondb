@@ -21,10 +21,12 @@ use yoondb_core::render_snapshot_capsule;
 use yoondb_core::rfc3339_utc_now;
 
 use crate::mcp::tool_definitions;
+use crate::recall::{RecallArgs, recall};
 
 use super::actor::{header_str, resolve_actor_context};
 use super::commit::{HttpCommitRequest, execute_commit};
 use super::compile::{HttpCompileRequest, execute_compile};
+use super::embedding::embed_query;
 use super::{AppState, MAX_MCP_SESSIONS, McpSessionEntry};
 
 const MCP_SESSION_HEADER: &str = "mcp-session-id";
@@ -298,11 +300,57 @@ async fn dispatch_mcp_http(
             serde_json::to_string_pretty(&val).map_err(|e| (None, e.to_string()))
         }
         "ydb_query_hybrid" => {
-            let ir: QueryIr = serde_json::from_value(args)
+            let semantic_text = args
+                .get("semantic_text")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(ToOwned::to_owned);
+            let mut ir: QueryIr = serde_json::from_value(args)
                 .map_err(|e| (Some(-32602), format!("invalid arguments: {e}")))?;
+            if let Some(text) = semantic_text.filter(|_| ir.semantic_vector.is_none()) {
+                match embed_query(state, &text).await {
+                    Some((model_id, vector)) => {
+                        ir.semantic_vector = Some(vector);
+                        ir.model_id = Some(model_id);
+                    }
+                    // 임베딩할 수 없으면 질문을 무시하지 않고 단어로 찾는다.
+                    None if ir.lexical.is_none() => ir.lexical = Some(text),
+                    None => {}
+                }
+            }
             let db = state.db.read().await;
             let hits = db.query(&ir).map_err(|e| (None, e.to_string()))?;
             serde_json::to_string_pretty(&hits).map_err(|e| (None, e.to_string()))
+        }
+        "recall" => {
+            let parsed: RecallArgs = serde_json::from_value(args)
+                .map_err(|e| (Some(-32602), format!("invalid arguments: {e}")))?;
+            parsed.validate().map_err(|e| (None, e))?;
+            let embedded = embed_query(state, &parsed.query).await;
+            let found = {
+                let db = state.db.read().await;
+                recall(&db, &parsed, embedded)
+            }
+            .map_err(|e| (None, e))?;
+            let actor = resolve_actor_context(
+                None, None, None, headers, mcp_client_info, "mcp-http", false, true,
+            )
+            .map_err(|e| (None, e))?;
+            let _ = state.audit.log(&AuditRecord {
+                ts: rfc3339_utc_now(),
+                op: "recall".to_string(),
+                transport: actor.transport,
+                actor_id: actor.actor_id,
+                actor_type: actor.actor_type,
+                session_id: actor.session_id,
+                node_count: found.node_ids.len(),
+                node_ids: found.node_ids,
+                prefix_hash: None,
+                status: "ok".to_string(),
+                error: None,
+                latency_ms: started.elapsed().as_secs_f64() * 1000.0,
+            });
+            Ok(found.text)
         }
         "ydb_branch" => {
             let new_branch = args

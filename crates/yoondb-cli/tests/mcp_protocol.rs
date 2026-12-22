@@ -41,7 +41,7 @@ fn mcp_stdio_initialize_commit_query_and_capsule() {
     // notification 1건은 무응답 -> 총 5개 응답
     assert_eq!(lines.len(), 5);
     assert_eq!(lines[0]["result"]["serverInfo"]["name"], "yoondb");
-    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 8);
     assert_eq!(lines[2]["result"]["isError"], false);
 
     let query_text = lines[3]["result"]["content"][0]["text"].as_str().unwrap();

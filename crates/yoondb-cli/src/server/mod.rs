@@ -3,6 +3,7 @@
 mod actor;
 mod commit;
 mod compile;
+mod embedding;
 mod lock;
 mod mcp_http;
 mod nodes;
@@ -42,6 +43,7 @@ use self::query::{handle_query, handle_stats};
 use self::security::{bearer_auth_middleware};
 
 pub use self::actor::{MISSING_ACTOR_ID_MSG};
+pub use self::embedding::{EmbedState, spawn_auto_embed};
 pub use self::lock::{ServeLock, check_not_served};
 pub use self::security::{is_loopback_host, validate_bind_security};
 
@@ -77,6 +79,7 @@ pub struct AppState {
     pub allow_anonymous_writes: bool,
     pub no_ui: bool,
     pub embedder: Option<EmbedderSpec>,
+    pub embed: Arc<EmbedState>,
     pub mcp_sessions: Arc<RwLock<HashMap<String, McpSessionEntry>>>,
 }
 
@@ -103,6 +106,7 @@ impl AppState {
             allow_anonymous_writes: cfg.allow_anonymous_writes,
             no_ui: cfg.no_ui,
             embedder: cfg.embedder.clone(),
+            embed: Arc::new(EmbedState::default()),
             mcp_sessions: Arc::new(RwLock::new(HashMap::new())),
         };
         Ok((state, lock))
@@ -148,6 +152,7 @@ pub async fn run_server(cfg: ServeConfig) -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .map_err(|e| format!("failed to bind {addr}: {e}"))?;
+    spawn_auto_embed(state.clone());
     let app = build_router(state);
     eprintln!(
         "yoondb serve listening on http://{addr} (db={}, require_actor_id={})",

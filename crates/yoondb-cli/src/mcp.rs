@@ -9,6 +9,7 @@ use yoondb_core::{
     ActorContext, ActorType, AuditLogger, AuditRecord, CompileRequest, Edge, EmbedStatus, Node,
     NodeStatus, NodeType, QueryIr, TxMutation, YoonDb,
 };
+use crate::recall::{recall, RecallArgs};
 use yoondb_embed::{
     compile_context_lock_free, query_with_text_lock_free, sync_pending_embeddings_lock_free,
     EmbeddingProvider, OllamaEmbedder, OpenAiCompatEmbedder,
@@ -28,6 +29,12 @@ pub enum EmbedderSpec {
 }
 
 impl EmbedderSpec {
+    pub fn model(&self) -> &str {
+        match self {
+            EmbedderSpec::Ollama { model, .. } | EmbedderSpec::OpenAi { model, .. } => model,
+        }
+    }
+
     pub fn build_provider(&self, timeout_secs: u64) -> Box<dyn EmbeddingProvider> {
         match self {
             EmbedderSpec::Ollama { base_url, model } => {
@@ -410,6 +417,17 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
             .map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&resp).map_err(|e| e.to_string())
         }
+        "recall" => {
+            let parsed: RecallArgs =
+                serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
+            parsed.validate()?;
+            let embedded = cfg.build_provider().and_then(|p| {
+                let vector = p.embed_batch(std::slice::from_ref(&parsed.query)).ok()?.into_iter().next()?;
+                Some((p.model_id().to_string(), vector))
+            });
+            let db = YoonDb::open_read_only(&cfg.db_path).map_err(|e| e.to_string())?;
+            recall(&db, &parsed, embedded).map(|r| r.text)
+        }
         "ydb_diff_capsule" => {
             let parsed: CapsuleArgs =
                 serde_json::from_value(args).map_err(|e| format!("invalid arguments: {e}"))?;
@@ -460,6 +478,19 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
 
 pub fn tool_definitions() -> Value {
     json!([
+        {
+            "name": "recall",
+            "description": "Look up what is already known: rules, decisions and facts, both shared and for one project. Use this first for any question.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string", "description": "What you want to know, in plain words" },
+                    "project": { "type": "string", "description": "Project folder name. Leave out to search shared entries only" },
+                    "limit": { "type": "integer", "default": 5, "maximum": 20 }
+                }
+            }
+        },
         {
             "name": "ydb_commit",
             "description": "Atomically commit node/edge mutations to a YoonDB branch. Include actor_id and actor_type for audit attribution.",

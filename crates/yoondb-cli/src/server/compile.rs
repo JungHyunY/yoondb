@@ -17,9 +17,8 @@ use yoondb_core::AuditRecord;
 use yoondb_core::CompileRequest;
 use yoondb_core::rfc3339_utc_now;
 
-use crate::mcp::McpConfig;
-
 use super::actor::{resolve_actor_context};
+use super::embedding::embed_query;
 use super::{AppState};
 
 #[derive(Deserialize)]
@@ -45,29 +44,12 @@ pub(super) async fn execute_compile(
     let mut degraded_offline = false;
     if let Some(sem_text) = parsed.semantic_text.as_deref().filter(|s| !s.trim().is_empty()) {
         if parsed.req.query_vector.is_none() {
-            if let Some(spec) = state.embedder.clone() {
-                let db_path = state.db_path.clone();
-                let text = sem_text.to_string();
-                let embed_res = tokio::task::spawn_blocking(move || {
-                    let cfg = McpConfig {
-                        db_path,
-                        embedder: Some(spec),
-                    };
-                    let provider = cfg.build_provider()?;
-                    let model_id = provider.model_id().to_string();
-                    let vecs = provider.embed_batch(&[text]).ok()?;
-                    vecs.into_iter().next().map(|v| (model_id, v))
-                })
-                .await;
-                match embed_res {
-                    Ok(Some((model_id, vec))) => {
-                        parsed.req.query_vector = Some(vec);
-                        parsed.req.model_id = Some(model_id);
-                    }
-                    _ => degraded_offline = true,
+            match embed_query(state, sem_text).await {
+                Some((model_id, vec)) => {
+                    parsed.req.query_vector = Some(vec);
+                    parsed.req.model_id = Some(model_id);
                 }
-            } else {
-                degraded_offline = true;
+                None => degraded_offline = true,
             }
         }
     }
