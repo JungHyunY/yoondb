@@ -25,11 +25,7 @@ fn bench_path() -> PathBuf {
 fn rule_node(i: usize, revision: usize) -> Node {
     Node {
         id: format!("rule-{i}"),
-        node_type: if i % 3 == 0 {
-            NodeType::Constraint
-        } else {
-            NodeType::Fact
-        },
+        node_type: [NodeType::Constraint, NodeType::Fact, NodeType::Fact][i % 3],
         status: NodeStatus::Active,
         project: format!("proj-{}", i % 10),
         title: format!("cacheReadTier rule {i} 결제 승인 정책"),

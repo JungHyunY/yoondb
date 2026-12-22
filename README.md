@@ -58,7 +58,7 @@ npx -y yoondb serve --db my-rules.ydb
 On the default loopback address (`http://127.0.0.1:4100`), a single port exposes three interfaces:
 
 - **`GET /` — YoonDB Studio (Embedded Web UI):** Zero-build, offline-capable single-file HTML/CSS/JS UI embedded directly in the binary. Features `EN / KO` language toggle, 4 rule card types (`R:`, `X:`, `E:`, `C:`), search/filtering, live `compact` / `markdown` / `xml` compiler preview with 1-click copy, and an agent/model audit timeline. Pass `--no-ui` to disable `GET /`.
-- **HTTP REST API + Remote CLI (`--endpoint`):** `GET /health`, `POST /v1/commit`, `POST /v1/compile`, `GET /v1/nodes`, and `GET /v1/audit`. Use `--endpoint http://127.0.0.1:4100` from `yoondb commit`, `yoondb compile`, or `yoondb audit` to proxy through the running server.
+- **HTTP REST API + Remote CLI (`--endpoint`):** `GET /health`, `POST /v1/commit`, `POST /v1/compile`, `POST /v1/compact`, `GET /v1/nodes`, and `GET /v1/audit`. Use `--endpoint http://127.0.0.1:4100` from `yoondb commit`, `yoondb compile`, or `yoondb audit` to proxy through the running server.
 - **Streamable HTTP MCP (`POST /mcp`, `DELETE /mcp`):** Reuses the full MCP toolset (`ydb_commit`, `ydb_commit_node`, `ydb_compile_context`, `ydb_query_hybrid`, `ydb_branch`, `ydb_diff_capsule`) with per-session `Mcp-Session-Id` isolation so concurrent clients never overwrite each other's `clientInfo`.
 
 **Security defaults:**
@@ -82,6 +82,34 @@ Resolution priority for `actor_id`:
 yoondb audit --db my-rules.ydb
 yoondb audit --db my-rules.ydb --actor-id claude-code:sonnet-4 --limit 20
 ```
+
+---
+
+## Maintenance: `compact` and `repair`
+
+A `.ydb` file is append-only, so updates and re-embeddings leave dead frames behind. Reclaim them with `compact`:
+
+```bash
+# Keeps every commit (time-travel intact); drops duplicate vector patches and unreferenced frames
+yoondb compact --db my-rules.ydb
+
+# Keeps only each branch's current state. Irreversible, so a full copy is written first
+# to my-rules.ydb.pre-compact-<unix_secs>.bak (skip with --no-backup)
+yoondb compact --db my-rules.ydb --drop-history
+
+# Against a running server (requires an actor, recorded in the audit log)
+yoondb compact --endpoint http://127.0.0.1:4100 --actor-id ops:me --drop-history
+```
+
+Compaction writes a new file, re-reads it to check every branch head against the original, then atomically renames it into place. An interruption before the rename leaves the original untouched. Head commit IDs and LSNs are preserved; with `--drop-history`, older commit IDs stop resolving (`as_of` on them fails).
+
+Opening a file fails loudly when a frame inside the committed range is damaged. Salvage it explicitly:
+
+```bash
+yoondb repair --db my-rules.ydb
+```
+
+`repair` keeps everything up to the first damaged frame, drops the rest, and rebuilds both superblocks. The damaged original is kept as `my-rules.ydb.corrupt-<unix_secs>.bak`. A healthy file is left untouched. Stop `yoondb serve` first; `repair` refuses a file that is open elsewhere.
 
 ---
 
