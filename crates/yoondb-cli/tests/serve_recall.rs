@@ -59,6 +59,7 @@ impl Server {
             no_audit_log: true,
             allow_anonymous_writes: true,
             no_ui: true,
+            require_approval: false,
             embedder: Some(EmbedderSpec::Ollama { base_url: ollama, model: "m".into() }),
         })
         .unwrap();

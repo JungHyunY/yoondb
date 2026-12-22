@@ -12,6 +12,7 @@ use serde_json::Value;
 use serde_json::json;
 use yoondb_core::NODE_STATUS_ACTIVE;
 use yoondb_core::NODE_STATUS_ARCHIVED;
+use yoondb_core::NODE_STATUS_PROPOSED;
 use yoondb_core::Node;
 use yoondb_core::effective_node_status;
 
@@ -144,8 +145,8 @@ fn parse_structured_query(req: &StructuredQueryRequest) -> Result<ParsedQueryDsl
         for tok in split_dsl_tokens(raw) {
             let low = tok.to_ascii_lowercase();
             if let Some(rest) = low.strip_prefix("status:") {
-                if !matches!(rest, "active" | "archived" | "all") {
-                    return Err(format!("invalid status '{rest}': expected active, archived, or all"));
+                if !matches!(rest, "active" | "archived" | "proposed" | "all") {
+                    return Err(format!("invalid status '{rest}': expected active, archived, proposed, or all"));
                 }
                 out.status = rest.to_string();
             } else if let Some(rest) = tok.get(5..).filter(|_| low.starts_with("kind:")) {
@@ -234,8 +235,8 @@ fn parse_structured_query(req: &StructuredQueryRequest) -> Result<ParsedQueryDsl
 
     if let Some(st) = req.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let low = st.to_ascii_lowercase();
-        if !matches!(low.as_str(), "active" | "archived" | "all") {
-            return Err(format!("invalid status '{st}': expected active, archived, or all"));
+        if !matches!(low.as_str(), "active" | "archived" | "proposed" | "all") {
+            return Err(format!("invalid status '{st}': expected active, archived, proposed, or all"));
         }
         out.status = low;
     }
@@ -513,6 +514,7 @@ pub(super) async fn handle_stats(State(state): State<AppState>) -> Response {
     let mut total_nodes = 0usize;
     let mut active_nodes = 0usize;
     let mut archived_nodes = 0usize;
+    let mut proposed_nodes = 0usize;
     let mut counts_by_kind: BTreeMap<String, usize> = BTreeMap::new();
     let mut actor_counts: HashMap<String, usize> = HashMap::new();
 
@@ -522,6 +524,8 @@ pub(super) async fn handle_stats(State(state): State<AppState>) -> Response {
             let eff = effective_node_status(&node);
             if eff == NODE_STATUS_ARCHIVED {
                 archived_nodes += 1;
+            } else if eff == NODE_STATUS_PROPOSED {
+                proposed_nodes += 1;
             } else {
                 active_nodes += 1;
                 let k = serde_json::to_value(node.node_type)
@@ -553,7 +557,7 @@ pub(super) async fn handle_stats(State(state): State<AppState>) -> Response {
         { "category": "node_kind", "key": "antipattern", "alias": "X:", "description": "Prohibition or known pitfall (subject to max_per_tag diversity cap)" },
         { "category": "node_kind", "key": "exemplar", "alias": "E:", "description": "Few-shot input => output example pair" },
         { "category": "node_kind", "key": "fact", "alias": "C:", "description": "Background fact or core domain context" },
-        { "category": "metadata", "key": "status", "alias": "active|archived", "description": "Archived nodes are excluded from compile_context by default" },
+        { "category": "metadata", "key": "status", "alias": "active|archived|proposed", "description": "Archived and proposed nodes are excluded from compile_context by default" },
         { "category": "metadata", "key": "compact_text", "alias": "string", "description": "One-line summary preferred by the compact (en_dense) profile" },
         { "category": "metadata", "key": "priority", "alias": "integer", "description": "Higher values sort first in deterministic prefix ordering" },
         { "category": "metadata", "key": "actor_id", "alias": "string", "description": "Identifier of the agent, model, or user that last modified the node" },
@@ -578,6 +582,7 @@ pub(super) async fn handle_stats(State(state): State<AppState>) -> Response {
             "total_nodes": total_nodes,
             "active_nodes": active_nodes,
             "archived_nodes": archived_nodes,
+            "proposed_nodes": proposed_nodes,
             "counts_by_kind": counts_by_kind,
             "counts_by_actor": actor_json,
             "schema": schema,

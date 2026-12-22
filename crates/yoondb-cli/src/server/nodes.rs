@@ -18,6 +18,7 @@ use yoondb_core::AuditRecord;
 use yoondb_core::EmbedStatus;
 use yoondb_core::NODE_STATUS_ACTIVE;
 use yoondb_core::NODE_STATUS_ARCHIVED;
+use yoondb_core::NODE_STATUS_PROPOSED;
 use yoondb_core::Node;
 use yoondb_core::NodeStatus;
 use yoondb_core::NodeType;
@@ -31,6 +32,7 @@ use yoondb_core::stamp_restore_metadata;
 
 use super::actor::{header_str, resolve_actor_context};
 use super::commit::{default_branch, now_ms};
+use super::proposals::direct_change_error;
 use super::{AppState};
 
 pub(super) fn node_to_api_json(node: &Node) -> Value {
@@ -132,11 +134,11 @@ pub(super) async fn handle_nodes(
         .unwrap_or_else(|| NODE_STATUS_ACTIVE.to_string());
     if !matches!(
         status_filter.as_str(),
-        NODE_STATUS_ACTIVE | NODE_STATUS_ARCHIVED | "all"
+        NODE_STATUS_ACTIVE | NODE_STATUS_ARCHIVED | NODE_STATUS_PROPOSED | "all"
     ) {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": format!("invalid status filter '{status_filter}': expected active, archived, or all") })),
+            Json(json!({ "error": format!("invalid status filter '{status_filter}': expected active, archived, proposed, or all") })),
         )
             .into_response();
     }
@@ -288,6 +290,10 @@ pub(super) async fn handle_update_node(
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": err_msg }))).into_response();
         }
     };
+
+    if let Some((code, err_msg)) = direct_change_error(&state, &actor, &id) {
+        return (code, Json(json!({ "error": err_msg }))).into_response();
+    }
 
     let ts_rfc3339 = rfc3339_utc_now();
     let updated_ms = now_ms();
@@ -478,6 +484,10 @@ async fn handle_status_transition(
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": err_msg }))).into_response();
         }
     };
+
+    if let Some((code, err_msg)) = direct_change_error(&state, &actor, &id) {
+        return (code, Json(json!({ "error": err_msg }))).into_response();
+    }
 
     let ts_rfc3339 = rfc3339_utc_now();
     let updated_ms = now_ms();

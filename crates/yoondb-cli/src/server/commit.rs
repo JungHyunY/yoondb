@@ -25,6 +25,7 @@ use yoondb_core::rfc3339_utc_now;
 use crate::maintenance::run_compact;
 
 use super::actor::{header_str, resolve_actor_context};
+use super::proposals::{needs_approval, to_proposals};
 use super::{AppState};
 
 pub(super) fn default_branch() -> String {
@@ -125,18 +126,32 @@ pub(super) async fn execute_commit(
     }
 
     let node_count = node_ids.len();
+    let proposing = needs_approval(state, &actor);
+    let mut proposal_ids = Vec::new();
     let res = {
         let mut db = state.db.write().await;
-        db.commit(&parsed.branch, parsed.message, mutations)
+        let mutations = if proposing {
+            to_proposals(&db, &parsed.branch, mutations, &actor, &ts_rfc3339).map(|nodes| {
+                proposal_ids = nodes.iter().map(|n| n.id.clone()).collect();
+                nodes.into_iter().map(TxMutation::UpsertNode).collect()
+            })
+        } else {
+            Ok(mutations)
+        };
+        mutations.and_then(|m| {
+            db.commit(&parsed.branch, parsed.message, m)
+                .map_err(|e| e.to_string())
+        })
     };
     state.embed.wake();
+    let op = if proposing { "propose" } else { "commit" };
     let latency_ms = started.elapsed().as_secs_f64() * 1000.0;
 
     match res {
         Ok(commit_id) => {
             let _ = state.audit.log(&AuditRecord {
                 ts: ts_rfc3339,
-                op: "commit".to_string(),
+                op: op.to_string(),
                 transport: actor.transport.clone(),
                 actor_id: actor.actor_id.clone(),
                 actor_type: actor.actor_type,
@@ -148,6 +163,15 @@ pub(super) async fn execute_commit(
                 error: None,
                 latency_ms,
             });
+            if proposing {
+                return Ok(json!({
+                    "commit_id": commit_id,
+                    "branch": parsed.branch,
+                    "status": "proposed",
+                    "proposal_ids": proposal_ids,
+                    "message": "Saved as a proposal. It is not used until the user approves it. Do not submit it again.",
+                }));
+            }
             Ok(json!({
                 "commit_id": commit_id,
                 "branch": parsed.branch,
@@ -156,11 +180,10 @@ pub(super) async fn execute_commit(
                 "actor_type": actor.actor_type.as_str(),
             }))
         }
-        Err(e) => {
-            let err_msg = e.to_string();
+        Err(err_msg) => {
             let _ = state.audit.log(&AuditRecord {
                 ts: ts_rfc3339,
-                op: "commit".to_string(),
+                op: op.to_string(),
                 transport: actor.transport.clone(),
                 actor_id: actor.actor_id.clone(),
                 actor_type: actor.actor_type,

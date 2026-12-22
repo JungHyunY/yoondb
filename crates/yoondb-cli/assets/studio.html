@@ -449,6 +449,7 @@
             <div class="toolbar" id="statusChips">
               <button type="button" class="chip active" data-status="active" data-i18n="statusActive">Active</button>
               <button type="button" class="chip" data-status="archived" data-i18n="statusArchived">Archived</button>
+              <button type="button" class="chip" data-status="proposed" data-i18n="statusProposed">Proposed</button>
               <button type="button" class="chip" data-status="all" data-i18n="statusAll">All</button>
             </div>
             <div class="toolbar" id="filterChips">
@@ -774,6 +775,19 @@
       statusActive: "Active",
       statusArchived: "Archived",
       statusAll: "All",
+      statusProposed: "Proposed",
+      approveBtn: "Approve",
+      approveStaleBtn: "Approve anyway",
+      rejectBtn: "Reject",
+      approvedToast: "Proposal approved.",
+      rejectedToast: "Proposal rejected.",
+      opNew: "New",
+      opUpdate: "Update",
+      opDelete: "Delete",
+      proposalNew: "New entry",
+      proposalUpdate: "Replaces the current entry below",
+      proposalDelete: "Deletes this entry",
+      proposalStale: "The current entry changed after this proposal was made.",
       viewTable: "Table",
       viewCards: "Cards",
       newRule: "+ New Rule",
@@ -853,6 +867,19 @@
       statusActive: "활성",
       statusArchived: "비활성",
       statusAll: "전체",
+      statusProposed: "승인 대기",
+      approveBtn: "승인",
+      approveStaleBtn: "그래도 승인",
+      rejectBtn: "거절",
+      approvedToast: "제안을 승인했습니다.",
+      rejectedToast: "제안을 거절했습니다.",
+      opNew: "신규",
+      opUpdate: "수정",
+      opDelete: "삭제",
+      proposalNew: "새 항목",
+      proposalUpdate: "아래의 현재 항목을 대체합니다",
+      proposalDelete: "이 항목을 삭제합니다",
+      proposalStale: "제안 이후 현재 항목이 바뀌었습니다.",
       viewTable: "테이블",
       viewCards: "카드",
       newRule: "+ 새 규칙",
@@ -1122,6 +1149,10 @@
     closeFormDrawer();
   }
 
+  function statusBadge(status) {
+    return { active: "badge-ok", archived: "badge-err" }[status] || "badge-default";
+  }
+
   function clearArchiveConfirm() {
     clearTimeout(state.confirmArchiveTimer);
     state.confirmArchiveTimer = null;
@@ -1130,6 +1161,19 @@
 
   function makeActionButtons(n) {
     const wrap = makeEl("div", "toolbar");
+    if (n.status === "proposed") {
+      const op = n.op === "delete" ? "opDelete" : (n.current ? "opUpdate" : "opNew");
+      wrap.appendChild(makeEl("span", "badge " + (op === "opDelete" ? "badge-err" : "badge-default"), t(op)));
+      const addReview = (action, cls, label) => {
+        const b = makeEl("button", "btn btn-sm " + cls, label);
+        b.type = "button";
+        b.addEventListener("click", (ev) => { ev.stopPropagation(); reviewProposal(n, action); });
+        wrap.appendChild(b);
+      };
+      addReview("approve", n.target_changed ? "btn-warn" : "btn-primary", t(n.target_changed ? "approveStaleBtn" : "approveBtn"));
+      addReview("reject", "", t("rejectBtn"));
+      return wrap;
+    }
     if (n.status === "archived") {
       const rb = makeEl("button", "btn btn-sm btn-primary", t("restoreBtn"));
       rb.type = "button";
@@ -1173,12 +1217,19 @@
     const top = makeEl("div", "toolbar");
     const ki = KIND_INFO[row.kind] || { code: "C:", cls: "badge-default" };
     top.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + row.kind));
-    top.appendChild(makeEl("span", "badge " + (row.status === "archived" ? "badge-err" : "badge-ok"), row.status));
+    top.appendChild(makeEl("span", "badge " + statusBadge(row.status), row.status));
     top.appendChild(makeEl("span", "badge badge-default mono", row.id));
     host.appendChild(top);
 
     host.appendChild(makeEl("div", "card-content", row.content || row.title || ""));
     if (row.compact_text) host.appendChild(makeEl("div", "card-summary", row.compact_text));
+
+    if (row.status === "proposed" && row.op) {
+      const effect = row.op === "delete" ? "proposalDelete" : (row.current ? "proposalUpdate" : "proposalNew");
+      host.appendChild(makeEl("div", "panel-subtitle", row.project + " / " + row.target_id + " · " + t(effect)));
+      if (row.target_changed) host.appendChild(makeEl("div", "err-text", t("proposalStale")));
+      if (row.current && row.op !== "delete") host.appendChild(makeEl("div", "card-content", row.current.content));
+    }
 
     const lineage = makeEl("div", "lineage-list");
     const addLin = (label, actor, ts) => {
@@ -1288,7 +1339,7 @@
       tr.appendChild(makeEl("td", "mono", String(n.priority || 0)));
 
       const tdSt = makeEl("td");
-      tdSt.appendChild(makeEl("span", "badge " + (n.status === "archived" ? "badge-err" : "badge-ok"), n.status));
+      tdSt.appendChild(makeEl("span", "badge " + statusBadge(n.status), n.status));
       tr.appendChild(tdSt);
 
       tr.appendChild(makeEl("td", "mono", n.actor_id || "-"));
@@ -1313,7 +1364,12 @@
     const q = $("cardSearch").value.trim();
     if (q) params.set("q", q);
     try {
-      const nodes = await apiFetch("/v1/nodes?" + params.toString(), { headers: makeHeaders(false) });
+      let nodes = await apiFetch((state.filterStatus === "proposed" ? "/v1/proposals?" : "/v1/nodes?") + params.toString(), { headers: makeHeaders(false) });
+      if (state.filterStatus === "proposed") {
+        const needle = q.toLowerCase();
+        nodes = nodes.filter((n) => (!state.filterKind || n.kind === state.filterKind)
+          && (!needle || (n.title + " " + n.content).toLowerCase().includes(needle)));
+      }
       state.explorerRows = nodes;
       if (state.selectedRow) {
         state.selectedRow = nodes.find((r) => r.id === state.selectedRow.id) || null;
@@ -1370,6 +1426,16 @@
       if (state.editingId === id) exitEditMode();
       clearArchiveConfirm();
       showToast(t("archivedToast"), false);
+      await loadExplorer();
+    } catch (e) { showToast(String(e.message || e), true); }
+  }
+
+  async function reviewProposal(n, action) {
+    try {
+      await apiFetch("/v1/proposals/" + action, {
+        method: "POST", headers: makeHeaders(true), body: JSON.stringify({ id: n.id, force: action === "approve" && !!n.target_changed })
+      });
+      showToast(t(action === "approve" ? "approvedToast" : "rejectedToast"), false);
       await loadExplorer();
     } catch (e) { showToast(String(e.message || e), true); }
   }
@@ -1459,7 +1525,7 @@
         tdK.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + r.kind));
         tr.appendChild(tdK);
         const tdS = makeEl("td");
-        tdS.appendChild(makeEl("span", "badge " + (r.status === "archived" ? "badge-err" : "badge-ok"), r.status));
+        tdS.appendChild(makeEl("span", "badge " + statusBadge(r.status), r.status));
         tr.appendChild(tdS);
         tr.appendChild(makeEl("td", "mono", String(r.priority || 0)));
         tr.appendChild(makeEl("td", "truncate-cell", r.compact_text || r.title || r.content || ""));
@@ -1572,6 +1638,7 @@
       addM("Total Nodes", s.total_nodes);
       addM("Active", s.active_nodes);
       addM("Archived", s.archived_nodes);
+      addM("Proposed", s.proposed_nodes);
       addM("Audit Entries", s.audit_entry_count);
 
       const bars = $("kindDistBars");

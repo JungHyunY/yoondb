@@ -95,6 +95,7 @@ async fn spawn_test_server(db_path: PathBuf) -> (String, ServeLock, tokio::task:
         no_audit_log: false,
         allow_anonymous_writes: false,
         no_ui: true,
+        require_approval: false,
         embedder: None,
     };
     let (state, lock) = AppState::open(&cfg).expect("open AppState");

@@ -38,6 +38,7 @@ async fn spawn_server(
         no_audit_log: false,
         allow_anonymous_writes: false,
         no_ui: false,
+        require_approval: false,
         embedder: None,
     };
     let (state, lock) = AppState::open(&cfg).expect("open AppState");
