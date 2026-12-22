@@ -5,6 +5,7 @@ pub mod engine;
 pub mod error;
 pub mod frame;
 pub mod model;
+pub mod proposal;
 pub mod repair;
 pub mod search;
 pub mod store;
@@ -15,7 +16,7 @@ pub use audit::{
     default_audit_log_path, default_lock_path, effective_node_status, format_unix_secs_rfc3339,
     is_node_archived, preserve_creation_metadata, read_audit_file, rfc3339_utc_now,
     sanitize_actor_id, stamp_archive_metadata, stamp_restore_metadata, ActorContext, ActorType,
-    AuditLogger, AuditRecord, MAX_ACTOR_ID_LEN, NODE_STATUS_ACTIVE, NODE_STATUS_ARCHIVED,
+    AuditLogger, AuditRecord, MAX_ACTOR_ID_LEN, NODE_STATUS_ACTIVE, NODE_STATUS_ARCHIVED, NODE_STATUS_PROPOSED,
 };
 pub use capsule::{render_diff_capsule, render_snapshot_capsule};
 pub use compiler::{
@@ -30,6 +31,7 @@ pub use model::{
     CommitOp, CommitRecord, Edge, EdgeType, EmbedStatus, Node, NodeModification, NodeStatus,
     NodeType, Snapshot, SnapshotDiff, TxMutation,
 };
+pub use proposal::{is_proposal, proposal_id, Proposal, ProposalOp, PROPOSAL_ID_PREFIX};
 pub use repair::{repair_database, RepairReport};
 pub use search::{tokenize, Fusion, QueryFilter, QueryIr, SearchHit};
 pub use store::{CommitReceipt, CompactFrame, YoonStore};

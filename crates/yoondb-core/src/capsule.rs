@@ -25,7 +25,7 @@ pub fn render_snapshot_capsule(branch: &str, snap: &Snapshot) -> String {
     let inactive: Vec<_> = snap
         .nodes
         .values()
-        .filter(|n| n.status != NodeStatus::Active)
+        .filter(|n| n.status != NodeStatus::Active && !crate::proposal::is_proposal(n))
         .collect();
 
     if !active.is_empty() {

@@ -5,6 +5,7 @@ use half::f16;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Node, NodeStatus, NodeType};
+use crate::proposal::is_proposal;
 use crate::vector::{dot_f32_f16, normalize_f32};
 
 const BM25_K1: f32 = 1.2;
@@ -178,6 +179,10 @@ fn matches_filter(node: &Node, filter: &QueryFilter) -> bool {
         if !projects.contains(&node.project) {
             return false;
         }
+    }
+    // 승인 전 제안은 상태를 지정해 찾을 때만 보인다.
+    if filter.statuses.is_none() && is_proposal(node) {
+        return false;
     }
     if let Some(ref types) = filter.node_types {
         if !types.contains(&node.node_type) {

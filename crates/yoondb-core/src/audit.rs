@@ -14,6 +14,7 @@ use crate::model::Node;
 pub const MAX_ACTOR_ID_LEN: usize = 128;
 pub const NODE_STATUS_ACTIVE: &str = "active";
 pub const NODE_STATUS_ARCHIVED: &str = "archived";
+pub const NODE_STATUS_PROPOSED: &str = "proposed";
 
 /// Returns true when a node's metadata explicitly marks `"status": "archived"`.
 /// Nodes without a `"status"` key are treated as active for backward compatibility.
@@ -26,9 +27,11 @@ pub fn is_node_archived(metadata: &serde_json::Value) -> bool {
 }
 
 /// Returns `"archived"` if either `node.status` is `Archived` or `metadata.status == "archived"`,
-/// otherwise `"active"`.
+/// `"proposed"` for a pending proposal, otherwise `"active"`.
 pub fn effective_node_status(node: &Node) -> &'static str {
-    if node.status == crate::model::NodeStatus::Archived || is_node_archived(&node.metadata) {
+    if crate::proposal::is_proposal(node) {
+        NODE_STATUS_PROPOSED
+    } else if node.status == crate::model::NodeStatus::Archived || is_node_archived(&node.metadata) {
         NODE_STATUS_ARCHIVED
     } else {
         NODE_STATUS_ACTIVE
