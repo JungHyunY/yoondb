@@ -219,6 +219,23 @@ impl YoonStore {
         self.active_slot
     }
 
+    /// 확정된 범위(`valid_file_len`)까지를 `dest`로 복사한다.
+    /// 잠금을 쥔 자기 핸들로 읽는다. Windows에서는 잠긴 파일을 다른 핸들로 읽을 수 없다.
+    pub fn copy_to(&mut self, dest: &Path) -> Result<u64> {
+        let mut out = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(dest)?;
+        self.file.seek(SeekFrom::Start(0))?;
+        let copied = std::io::copy(
+            &mut (&mut self.file).take(self.superblock.valid_file_len),
+            &mut out,
+        )?;
+        out.sync_all()?;
+        Ok(copied)
+    }
+
     pub fn compact_tmp_path(&self) -> PathBuf {
         let mut os: OsString = self.path.clone().into_os_string();
         os.push(COMPACT_TMP_SUFFIX);
