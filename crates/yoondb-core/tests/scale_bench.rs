@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use yoondb_core::{
-    CompileProfile, CompileRequest, EmbedStatus, Node, NodeStatus, NodeType, QueryIr, TxMutation,
+    CompactOptions, CompileProfile, CompileRequest, EmbedStatus, Node, NodeStatus, NodeType, QueryIr, TxMutation,
     YoonDb,
 };
 
@@ -97,6 +97,20 @@ fn measure_open_query_compile_at_scale() {
          query_cold_ms={query_cold_ms:.1} query_warm_ms={query_warm_ms:.1} \
          compile_cold_ms={compile_cold_ms:.1} compile_warm_ms={compile_warm_ms:.1} hits={}",
         hits.len()
+    );
+
+    drop(db);
+
+    // 이력 축약 컴팩션 전후의 파일 크기와 기동 시간 비교
+    let mut db = YoonDb::open(&path).unwrap();
+    let (report, compact_ms) =
+        time_ms(|| db.compact(&CompactOptions { drop_history: true }).unwrap());
+    drop(db);
+    let (db, reopen_ms) = time_ms(|| YoonDb::open(&path).unwrap());
+    println!(
+        "compact_drop_history: compact_ms={compact_ms:.1} file_mb={:.1}->{:.1} open_ms={open_ms:.1}->{reopen_ms:.1}",
+        report.bytes_before as f64 / (1024.0 * 1024.0),
+        report.bytes_after as f64 / (1024.0 * 1024.0),
     );
 
     drop(db);
