@@ -842,6 +842,7 @@ fn query_channel(
         as_of: req.as_of,
         filter: QueryFilter {
             project: req.project.clone(),
+            projects: None,
             node_types: Some(kinds),
             statuses: Some(vec![NodeStatus::Active]),
             tags_all: if req.tags.is_empty() {
@@ -854,6 +855,7 @@ fn query_channel(
         semantic_vector: req.query_vector.clone(),
         model_id: req.model_id.clone(),
         rrf_k: req.rrf_k,
+        fusion: None,
         limit,
     };
 

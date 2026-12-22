@@ -31,7 +31,7 @@ pub use model::{
     NodeType, Snapshot, SnapshotDiff, TxMutation,
 };
 pub use repair::{repair_database, RepairReport};
-pub use search::{tokenize, QueryFilter, QueryIr, SearchHit};
+pub use search::{tokenize, Fusion, QueryFilter, QueryIr, SearchHit};
 pub use store::{CommitReceipt, CompactFrame, YoonStore};
 pub use superblock::{Superblock, DATA_START_OFFSET, SB_FLAG_RETIRED, SUPERBLOCK_SIZE};
 pub use vector::{dot_f32_f16, normalize_f32, normalize_to_f16, VectorPatch};

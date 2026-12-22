@@ -23,12 +23,26 @@ fn default_limit() -> usize {
 pub struct QueryFilter {
     #[serde(default)]
     pub project: Option<String>,
+    /// 여러 프로젝트를 한 문서 집합으로 검색한다. BM25 통계가 공유되므로 점수를 서로 비교할 수 있다.
+    #[serde(default)]
+    pub projects: Option<Vec<String>>,
     #[serde(default)]
     pub node_types: Option<Vec<NodeType>>,
     #[serde(default)]
     pub statuses: Option<Vec<NodeStatus>>,
     #[serde(default)]
     pub tags_all: Option<Vec<String>>,
+}
+
+/// 단어 채널과 의미 채널을 합치는 방법.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fusion {
+    /// 순위 역수 합. 점수 크기는 쓰지 않는다.
+    #[default]
+    Rrf,
+    /// `cosine + lexical_weight * (bm25 / 최고 bm25)`. 우연히 단어가 겹친 항목이 뜻이 맞는 항목을 밀어내지 않는다.
+    ScoreSum { lexical_weight: f32 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,6 +61,8 @@ pub struct QueryIr {
     pub model_id: Option<String>,
     #[serde(default)]
     pub rrf_k: Option<f32>,
+    #[serde(default)]
+    pub fusion: Option<Fusion>,
     #[serde(default = "default_limit")]
     pub limit: usize,
 }
@@ -61,6 +77,7 @@ impl Default for QueryIr {
             semantic_vector: None,
             model_id: None,
             rrf_k: None,
+            fusion: None,
             limit: default_limit(),
         }
     }
@@ -154,6 +171,11 @@ fn emit_segment(seg: &str, out: &mut Vec<String>) {
 fn matches_filter(node: &Node, filter: &QueryFilter) -> bool {
     if let Some(ref proj) = filter.project {
         if &node.project != proj {
+            return false;
+        }
+    }
+    if let Some(ref projects) = filter.projects {
+        if !projects.contains(&node.project) {
             return false;
         }
     }
@@ -263,6 +285,14 @@ fn query_term_stats(
             (tfs, len)
         }
     }
+}
+
+fn median(mut values: Vec<f32>) -> f32 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    values.sort_by(f32::total_cmp);
+    values[values.len() / 2]
 }
 
 pub fn execute_query(
@@ -425,6 +455,10 @@ pub fn execute_query_with<'a>(
 
     // 4) 단일 채널 또는 RRF 결합
     let rrf_k = ir.rrf_k.unwrap_or(DEFAULT_RRF_K).max(1.0);
+    let fusion = ir.fusion.unwrap_or_default();
+    let top_lex = lex_scores.values().copied().fold(0.0f32, f32::max);
+    // 벡터가 아직 없는 항목은 중간값으로 채운다. 0으로 두면 방금 저장한 항목이 항상 맨 뒤로 밀린다.
+    let missing_sem = median(sem_scores.values().copied().collect());
     let mut active_indices: HashSet<usize> = HashSet::new();
     active_indices.extend(lex_ranks.keys().copied());
     active_indices.extend(sem_ranks.keys().copied());
@@ -432,7 +466,11 @@ pub fn execute_query_with<'a>(
     let mut merged: Vec<(usize, f32)> = active_indices
         .into_iter()
         .map(|idx| {
-            let final_score = if has_lexical && has_semantic {
+            let final_score = if let (Fusion::ScoreSum { lexical_weight }, true) = (fusion, has_semantic) {
+                let lex = lex_scores.get(&idx).copied().unwrap_or(0.0);
+                let lex_share = if top_lex > 0.0 { lex / top_lex } else { 0.0 };
+                sem_scores.get(&idx).copied().unwrap_or(missing_sem) + lexical_weight * lex_share
+            } else if has_lexical && has_semantic {
                 let l = lex_ranks
                     .get(&idx)
                     .map(|&r| 1.0 / (rrf_k + r as f32))
