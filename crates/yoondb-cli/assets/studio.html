@@ -147,6 +147,7 @@
     padding: 8px 20px;
   }
   .auth-bar.hidden { display: none; }
+  .btn[hidden] { display: none; }
   .auth-bar-inner {
     max-width: 1440px;
     margin: 0 auto;
@@ -467,6 +468,7 @@
               <button type="button" class="chip active" data-view="table" data-i18n="viewTable">Table</button>
               <button type="button" class="chip" data-view="cards" data-i18n="viewCards">Cards</button>
             </div>
+            <button type="button" class="btn btn-sm btn-primary" id="approveAllBtn" hidden></button>
             <button type="button" class="btn btn-sm" id="exportJsonBtn">Export JSON</button>
             <button type="button" class="btn btn-sm" id="exportCsvBtn">Export CSV</button>
             <button type="button" class="btn btn-sm btn-primary" id="toggleFormBtn" data-i18n="newRule">+ New Rule</button>
@@ -779,6 +781,11 @@
       approveBtn: "Approve",
       approveStaleBtn: "Approve anyway",
       rejectBtn: "Reject",
+      approveAllBtn: "Approve all ({n})",
+      approveAllConfirmBtn: "Confirm: approve {n}",
+      approveAllHint: "Deletions and entries changed since the proposal are left for individual review.",
+      approvedAllToast: "{n} proposals approved.",
+      approveAllStopped: "Stopped after {n} approvals: ",
       approvedToast: "Proposal approved.",
       rejectedToast: "Proposal rejected.",
       opNew: "New",
@@ -871,6 +878,11 @@
       approveBtn: "승인",
       approveStaleBtn: "그래도 승인",
       rejectBtn: "거절",
+      approveAllBtn: "모두 승인 ({n})",
+      approveAllConfirmBtn: "{n}건 승인 확정",
+      approveAllHint: "삭제 제안과, 제안 이후 바뀐 항목은 제외합니다. 하나씩 확인해 주세요.",
+      approvedAllToast: "제안 {n}건을 승인했습니다.",
+      approveAllStopped: "{n}건 승인 후 멈췄습니다: ",
       approvedToast: "제안을 승인했습니다.",
       rejectedToast: "제안을 거절했습니다.",
       opNew: "신규",
@@ -1249,6 +1261,7 @@
   }
 
   function renderExplorer() {
+    renderApproveAll();
     const host = $("explorerListHost");
     clearEl(host);
     const rows = sortRows(state.explorerRows);
@@ -1438,6 +1451,48 @@
       showToast(t(action === "approve" ? "approvedToast" : "rejectedToast"), false);
       await loadExplorer();
     } catch (e) { showToast(String(e.message || e), true); }
+  }
+
+  /** 한 번에 승인해도 되는 제안: 화면에 보이는 것 중 삭제가 아니고, 제안 이후 대상이 바뀌지 않은 것. */
+  function bulkApprovable() {
+    if (state.filterStatus !== "proposed") return [];
+    return state.explorerRows.filter((n) => n.op !== "delete" && !n.target_changed);
+  }
+
+  function renderApproveAll() {
+    clearTimeout(state.confirmApproveTimer);
+    state.confirmApprove = false;
+    const count = bulkApprovable().length;
+    const btn = $("approveAllBtn");
+    btn.hidden = count < 2;
+    btn.disabled = false;
+    btn.title = t("approveAllHint");
+    btn.textContent = t("approveAllBtn").replace("{n}", count);
+  }
+
+  async function onApproveAll() {
+    const btn = $("approveAllBtn");
+    const rows = bulkApprovable();
+    if (!state.confirmApprove) {
+      state.confirmApprove = true;
+      btn.textContent = t("approveAllConfirmBtn").replace("{n}", rows.length);
+      state.confirmApproveTimer = setTimeout(renderApproveAll, 4000);
+      return;
+    }
+    clearTimeout(state.confirmApproveTimer);
+    btn.disabled = true;
+    let done = 0;
+    try {
+      for (const n of rows) {
+        await apiFetch("/v1/proposals/approve", { method: "POST", headers: makeHeaders(true), body: JSON.stringify({ id: n.id }) });
+        done += 1;
+      }
+      showToast(t("approvedAllToast").replace("{n}", done), false);
+    } catch (e) {
+      showToast(t("approveAllStopped").replace("{n}", done) + String(e.message || e), true);
+    }
+    await loadExplorer();
+    renderApproveAll();
   }
 
   async function restoreCard(id) {
@@ -1794,6 +1849,7 @@
       if (state.selectedRow) copyText(JSON.stringify(state.selectedRow, null, 2));
     });
 
+    $("approveAllBtn").addEventListener("click", onApproveAll);
     $("exportJsonBtn").addEventListener("click", () => {
       downloadBlob(JSON.stringify(state.explorerRows, null, 2), "application/json", "yoondb-nodes.json");
     });
