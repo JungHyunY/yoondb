@@ -1165,6 +1165,11 @@
     return { active: "badge-ok", archived: "badge-err" }[status] || "badge-default";
   }
 
+  function makeKindBadge(kind, withName) {
+    const info = KIND_INFO[kind] || { code: "C:", cls: "badge-default" };
+    return makeEl("span", "badge badge-mono " + info.cls, info.code + (withName ? " " + kind : ""));
+  }
+
   function clearArchiveConfirm() {
     clearTimeout(state.confirmArchiveTimer);
     state.confirmArchiveTimer = null;
@@ -1227,8 +1232,7 @@
     }
 
     const top = makeEl("div", "toolbar");
-    const ki = KIND_INFO[row.kind] || { code: "C:", cls: "badge-default" };
-    top.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + row.kind));
+    top.appendChild(makeKindBadge(row.kind, true));
     top.appendChild(makeEl("span", "badge " + statusBadge(row.status), row.status));
     top.appendChild(makeEl("span", "badge badge-default mono", row.id));
     host.appendChild(top);
@@ -1286,8 +1290,7 @@
         const card = makeEl("div", "card" + (n.status === "archived" ? " archived" : "") + (isSel ? " selected" : ""));
         card.addEventListener("click", () => { state.selectedRow = n; renderExplorer(); renderInspector(); });
         const top = makeEl("div", "row-between");
-        const ki = KIND_INFO[n.kind] || { code: "C:", cls: "badge-default" };
-        top.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + n.kind));
+        top.appendChild(makeKindBadge(n.kind, true));
         top.appendChild(makeActionButtons(n));
         card.appendChild(top);
         card.appendChild(makeEl("div", "card-content", n.content || n.title || ""));
@@ -1340,8 +1343,7 @@
 
       tr.appendChild(makeEl("td", "mono", n.id));
       const tdType = makeEl("td");
-      const ki = KIND_INFO[n.kind] || { code: "C:", cls: "badge-default" };
-      tdType.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code));
+      tdType.appendChild(makeKindBadge(n.kind, false));
       tr.appendChild(tdType);
 
       const tdText = makeEl("td", "truncate-cell", n.compact_text || n.title || n.content || "");
@@ -1575,9 +1577,8 @@
           $("queryRowJson").style.display = "block";
         });
         tr.appendChild(makeEl("td", "mono", r.id));
-        const ki = KIND_INFO[r.kind] || { code: "C:", cls: "badge-default" };
         const tdK = makeEl("td");
-        tdK.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code + " " + r.kind));
+        tdK.appendChild(makeKindBadge(r.kind, true));
         tr.appendChild(tdK);
         const tdS = makeEl("td");
         tdS.appendChild(makeEl("span", "badge " + statusBadge(r.status), r.status));
@@ -1614,9 +1615,8 @@
       tr.appendChild(tdD);
       tr.appendChild(makeEl("td", "mono", e.rank ? "#" + e.rank : "-"));
       tr.appendChild(makeEl("td", "mono", e.id));
-      const ki = KIND_INFO[e.kind] || { code: "C:", cls: "badge-default" };
       const tdK = makeEl("td");
-      tdK.appendChild(makeEl("span", "badge badge-mono " + ki.cls, ki.code));
+      tdK.appendChild(makeKindBadge(e.kind, false));
       tr.appendChild(tdK);
       tr.appendChild(makeEl("td", "mono", String(e.priority || 0)));
       tr.appendChild(makeEl("td", "mono", String(e.estimated_tokens || 0)));
