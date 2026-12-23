@@ -2,19 +2,22 @@
 // 공용 YoonDB 메모리 진입점. Claude Code, agy, codex 등 모든 에이전트가 같은 서버와 같은 DB를 쓴다.
 //
 //   node ydb.mjs bridge                      stdio MCP <-> 서버 HTTP MCP 중계 (MCP 클라이언트 등록용)
-//   node ydb.mjs hook                        Claude Code 훅 (SessionStart / UserPromptSubmit)
+//   node ydb.mjs hook                        Claude Code 훅 (SessionStart / UserPromptSubmit / PreToolUse)
 //   node ydb.mjs recall "<질의>" [--project p]            관련 규칙 조회 (셸 전용 에이전트용)
 //   node ydb.mjs remember --actor <이름> --type <종류> --id <id> --title <제목> --content <본문> [--project p] [--tags a,b]
 //   node ydb.mjs call <mcp_tool> '<json>'    MCP 도구를 셸에서 직접 호출
 //   node ydb.mjs status                      서버 상태 확인 (없으면 기동)
 
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import { createInterface } from "node:readline";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONDITION_TAG, conditionsFor, isAutomated, pickEntries, relatedEntries } from "./injection.mjs";
 
 const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(TOOLS_DIR, "..");
+const ROOT = process.env.YOONDB_ROOT || path.resolve(TOOLS_DIR, "..");
 const EXE = process.env.YOONDB_EXE || path.join(TOOLS_DIR, "yoondb.exe");
 const DB = process.env.YOONDB_MEMORY_DB || path.join(ROOT, "memory.ydb");
 const PORT = process.env.YOONDB_MEMORY_PORT || "4117";
@@ -142,19 +145,6 @@ async function runBridge() {
 
 // ---- hook: Claude Code 컨텍스트 자동 주입 -----------------------------------------------
 
-/** 마크다운 불릿 중 이미 나온 노드([id])를 뺀다. 불릿 뒤의 이어지는 줄은 그 불릿에 속한다. */
-function dropSeenEntries(markdown, seen) {
-  const out = [];
-  let skipping = false;
-  for (const line of markdown.split("\n")) {
-    const bullet = line.match(/^- \*\*\[([^\]]+)\]/);
-    if (bullet) skipping = seen.has(bullet[1]);
-    else if (/^(#|[A-Z]:$)/.test(line)) skipping = false;
-    if (!skipping) out.push(line);
-  }
-  return out.join("\n");
-}
-
 /**
  * 전역(*) 항목과 프로젝트 항목을 각각 컴파일해 합친다.
  * 컴파일러의 질의 채널은 project를 정확히 일치시키므로, 한 번의 호출로는 전역 항목이 빠진다.
@@ -169,7 +159,7 @@ async function compileScoped(project, globalRequest, projectRequest) {
     const scoped = await compile({ ...projectRequest, ...actor, project });
     const fresh = (scoped.included_ids || []).filter((id) => !ids.has(id));
     if (fresh.length) {
-      parts.push(`### project: ${project}\n` + dropSeenEntries(scoped.markdown, ids));
+      parts.push(`### project: ${project}\n` + pickEntries(scoped.markdown, (id) => !ids.has(id)));
       fresh.forEach((id) => ids.add(id));
     }
   }
@@ -198,13 +188,6 @@ async function mcpCall(tool, args, clientName) {
 
 // 상시 규칙(constraint, antipattern)은 세션 시작 때 주입하므로, 프롬프트에서는 나머지 종류만 찾는다.
 const RECALL_TYPES = ["fact", "decision", "exemplar", "note", "artifact"];
-// 하한은 yoondb의 bench/usability 질문으로 정했다. 의미 점수가 없으면(임베딩 서버 없이 실행) 단어 점수로 거른다.
-const RECALL_MIN_SEMANTIC = 0.5;
-const RECALL_MIN_LEXICAL = 6.0;
-const RECALL_MAX_HITS = 5;
-
-const isRelevant = (hit) =>
-  hit.semantic_score == null ? (hit.lexical_score || 0) >= RECALL_MIN_LEXICAL : hit.semantic_score >= RECALL_MIN_SEMANTIC;
 
 /** recall 도구와 같은 검색이다. 도구는 항상 가까운 순으로 돌려주므로, 관련 없는 항목을 거르려면 점수가 필요하다. */
 async function recallForPrompt(project, prompt) {
@@ -222,11 +205,107 @@ async function recallForPrompt(project, prompt) {
       "hook:claude-code",
     ),
   );
-  return hits
-    .filter((h) => RECALL_TYPES.includes(h.node.node_type) && isRelevant(h))
-    .slice(0, RECALL_MAX_HITS)
+  return relatedEntries(prompt, hits.filter((h) => RECALL_TYPES.includes(h.node.node_type)))
     .map((h) => `- **[${h.node.id}] ${h.node.title}** (${h.node.node_type}, ${h.node.project}): ${h.node.content}`);
 }
+
+const STANDING = { profile: "agent", format: "markdown", max_node_tokens: 4000, max_tokens: 12000, max_rules: 500, max_antipatterns: 100 };
+
+const compileStanding = (project) =>
+  compileScoped(project, { ...STANDING, max_context: 0 }, { ...STANDING, max_context: 100 });
+
+/** 조건부 규칙의 id와 그 조건들. */
+async function conditionalEntries() {
+  const { json } = await http("GET", "/v1/nodes?status=active");
+  return new Map(
+    (json?.nodes ?? json ?? [])
+      .map((n) => [n.id, (n.tags || []).filter((t) => t.startsWith(CONDITION_TAG)).map((t) => t.slice(CONDITION_TAG.length))])
+      .filter(([, conditions]) => conditions.length),
+  );
+}
+
+/** 이 세션에 이미 넣은 조건을 파일로 기억한다. 도구 훅은 동시에 여러 개가 돌므로 파일 생성으로 하나만 통과시킨다. */
+const STATE_DIR = path.join(os.tmpdir(), "yoondb-hook");
+const STATE_KEEP_MS = 30 * 24 * 3600 * 1000;
+const deliveredDir = (input) => path.join(STATE_DIR, String(input.session_id).replace(/[^\w-]/g, "_"));
+
+function removeOldState() {
+  if (!fs.existsSync(STATE_DIR)) return;
+  for (const name of fs.readdirSync(STATE_DIR)) {
+    const dir = path.join(STATE_DIR, name);
+    if (Date.now() - fs.statSync(dir).mtimeMs > STATE_KEEP_MS) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function claimConditions(input, conditions) {
+  if (!conditions.length) return [];
+  const dir = deliveredDir(input);
+  fs.mkdirSync(dir, { recursive: true });
+  return conditions.filter((name) => {
+    try {
+      fs.closeSync(fs.openSync(path.join(dir, name), "wx"));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** 지금 시작한 작업에 해당하는 규칙. 한 세션에 한 번만 넣는다. */
+async function rulesForWork(input, project) {
+  if (input.agent_id) return ""; // 하위 에이전트가 가져가면 본 대화에는 들어오지 않는다
+  const claimed = claimConditions(input, conditionsFor(input));
+  if (!claimed.length) return "";
+  try {
+    await ensureServer();
+    const conditional = await conditionalEntries();
+    const { text } = await compileStanding(project);
+    return pickEntries(text, (id) => conditional.get(id)?.some((c) => claimed.includes(c)));
+  } catch (e) {
+    claimed.forEach((name) => fs.rmSync(path.join(deliveredDir(input), name), { force: true }));
+    throw e;
+  }
+}
+
+async function pendingNotice() {
+  const { json } = await http("GET", "/v1/proposals");
+  const count = (json?.proposals ?? json ?? []).length;
+  return count ? `[YoonDB: ${count} proposals wait for the user's approval in Studio (${BASE}). Tell the user once.]` : "";
+}
+
+async function onSessionStart(input, project, scope) {
+  if (input.source !== "resume") fs.rmSync(deliveredDir(input), { recursive: true, force: true });
+  removeOldState();
+  await ensureServer();
+  const [{ text, ids }, conditional, pending] = await Promise.all([compileStanding(project), conditionalEntries(), pendingNotice()]);
+  const always = [...ids].filter((id) => !conditional.has(id));
+  const later = [...new Set([...ids].flatMap((id) => conditional.get(id) || []))];
+  const heading = `[YoonDB shared memory | ${scope} | ${always.length} standing entries. These are the user's instructions for every agent and must be followed.]`;
+  const footer = later.length ? `[More of the user's rules are added when that kind of work starts: ${later.join(", ")}.]` : "";
+  return [ids.size && heading, ids.size && pickEntries(text, (id) => !conditional.has(id)), footer, pending].filter(Boolean).join("\n");
+}
+
+async function onPrompt(input, project, scope) {
+  const prompt = String(input.prompt || "").trim();
+  if (!prompt || prompt.startsWith("/") || isAutomated(prompt)) return "";
+  await ensureServer();
+  const [related, rules] = await Promise.all([recallForPrompt(project, prompt.slice(0, 500)), rulesForWork(input, project)]);
+  return [
+    related.length && `[YoonDB shared memory | ${scope} | entries related to this prompt]\n${related.join("\n")}`,
+    rules && `${WORK_HEADING}\n${rules}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+const WORK_HEADING = "[YoonDB shared memory | the user's rules for this kind of work. They must be followed.]";
+
+async function onToolUse(input, project) {
+  const rules = await rulesForWork(input, project);
+  return rules && `${WORK_HEADING}\n${rules}`;
+}
+
+const HOOKS = { SessionStart: onSessionStart, UserPromptSubmit: onPrompt, PreToolUse: onToolUse };
 
 async function runHook() {
   // 훅은 어떤 경우에도 사용자의 작업을 막지 않는다. 실패하면 조용히 빈 출력으로 끝낸다.
@@ -234,34 +313,11 @@ async function runHook() {
     const input = JSON.parse((await readStdin()) || "{}");
     const event = input.hook_event_name;
     const project = projectFromCwd(input.cwd);
-    await ensureServer();
-
     const scope = project === GLOBAL_PROJECT ? "global" : `global + project ${project}`;
-    const full = { profile: "agent", format: "markdown", max_node_tokens: 4000 };
-    let heading;
-    let body;
-
-    if (event === "SessionStart") {
-      // 에이전트 규칙의 원본이 이 메모리이므로 상시 규칙은 빠짐없이 주입한다.
-      const standing = { ...full, max_tokens: 12000, max_rules: 500, max_antipatterns: 100 };
-      const { text, ids } = await compileScoped(project, { ...standing, max_context: 0 }, { ...standing, max_context: 100 });
-      if (!ids.size) return;
-      heading = `[YoonDB shared memory | ${scope} | ${ids.size} standing entries. These are the user's instructions for every agent and must be followed.]`;
-      body = text;
-    } else if (event === "UserPromptSubmit") {
-      const prompt = String(input.prompt || "").trim();
-      if (!prompt || prompt.startsWith("/")) return;
-      const related = await recallForPrompt(project, prompt.slice(0, 500));
-      if (!related.length) return;
-      heading = `[YoonDB shared memory | ${scope} | entries related to this prompt]`;
-      body = related.join("\n");
-    } else {
-      return;
+    const additionalContext = await HOOKS[event]?.(input, project, scope);
+    if (additionalContext) {
+      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }));
     }
-
-    process.stdout.write(
-      JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: `${heading}\n${body}` } }),
-    );
   } catch {
     /* 무시 */
   }

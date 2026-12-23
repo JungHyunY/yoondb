@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { conditionsFor, isAutomated, pickEntries, relatedEntries } from "./injection.mjs";
+
+const hit = (id, project, title, lexical_score, extra = {}) => ({
+  lexical_score,
+  node: { id, project, title, tags: [], content: "", ...extra.node },
+  ...extra.hit,
+});
+const ids = (hits) => hits.map((h) => h.node.id);
+
+test("messages that no person typed are automated", () => {
+  assert.equal(isAutomated("<task-notification>\n<task-id>b1</task-id>"), true);
+  assert.equal(isAutomated("<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]"), true);
+  assert.equal(isAutomated("<local-command-stdout>Set model</local-command-stdout>"), true);
+  assert.equal(isAutomated("This session is being continued from a previous conversation that ran"), true);
+  assert.equal(isAutomated("<div>가 왜 안 보여?"), false);
+  assert.equal(isAutomated("빌드 실패"), false);
+});
+
+test("a shared entry needs a prompt word in its title, id or tags", () => {
+  const gch = hit("decision-gch-merged", "*", "GCH 모드를 없애고 공통 규칙으로 통합", 6.2);
+  const alias = hit("fact-blue-bird-alias", "*", "용어: '블루 앱'는 BlueBird", 16.7);
+  assert.deepEqual(ids(relatedEntries("gch가 뭐였지?", [alias, gch])), ["decision-gch-merged"]);
+  assert.deepEqual(ids(relatedEntries("아니지 대상이 전국인데 내 llm을 붙이면 안되지", [alias, gch])), []);
+});
+
+test("Korean words match without their particles, Latin words only as whole words", () => {
+  const blue = hit("fact-blue-bird-alias", "*", "용어: '블루 앱'는 BlueBird", 12);
+  const sap = hit("fact-map-sap", "*", "회사 업무 시스템", 7, { node: { tags: ["company"] } });
+  assert.deepEqual(ids(relatedEntries("블루버드은 어떻게 돼?", [blue])), ["fact-blue-bird-alias"]);
+  assert.deepEqual(ids(relatedEntries("agent blue 고도화하자", [blue, sap])), ["fact-blue-bird-alias"]);
+});
+
+test("a shared entry also matches on two English words of its content", () => {
+  const gch = hit("decision-gch-merged", "*", "GCH 모드를 없애고 통합", 8, { node: { content: "'GCH'(GEMINI CODING HELPER) 모드는 폐지" } });
+  assert.deepEqual(ids(relatedEntries("is the Gemini coding helper mode still a thing", [gch])), ["decision-gch-merged"]);
+  assert.deepEqual(ids(relatedEntries("what is Gemini", [gch])), []);
+});
+
+test("an entry of the current project needs only the score", () => {
+  const own = hit("decision-app-camera", "app", "카메라 장면", 6.5);
+  const weak = hit("decision-app-sound", "app", "효과음", 5.9);
+  assert.deepEqual(ids(relatedEntries("리플레이 재생은?", [own, weak])), ["decision-app-camera"]);
+});
+
+test("a meaning score, when there is one, decides alone", () => {
+  const near = hit("fact-a", "*", "무관한 제목", 0, { hit: { semantic_score: 0.6 } });
+  const far = hit("fact-b", "*", "질문 단어", 9, { hit: { semantic_score: 0.4 } });
+  assert.deepEqual(ids(relatedEntries("질문 단어", [near, far])), ["fact-a"]);
+});
+
+test("tool calls name the kind of work", () => {
+  const read = (file_path) => conditionsFor({ tool_name: "Read", tool_input: { file_path } });
+  assert.deepEqual(read("D:/projects/x/src/main.rs"), ["code"]);
+  assert.deepEqual(read("D:\\projects\\x\\App.tsx"), ["code", "ui"]);
+  assert.deepEqual(read("D:/projects/x/README.md"), []);
+  const bash = (command) => conditionsFor({ tool_name: "Bash", tool_input: { command } });
+  assert.deepEqual(bash("sed -n 1,20p src/a.py"), ["code"]);
+  assert.deepEqual(bash("git add -A && git commit -m x"), ["commit"]);
+  assert.deepEqual(bash("git log --oneline"), []);
+  assert.deepEqual(conditionsFor({ tool_name: "mcp__yoondb-memory__ydb_commit_node", tool_input: {} }), ["memory"]);
+});
+
+test("prompts name the kind of work", () => {
+  assert.deepEqual(conditionsFor({ prompt: "UI개선좀" }), ["ui"]);
+  assert.deepEqual(conditionsFor({ prompt: "CBO 프로그램 ABAP으로 짜줘" }), ["sap"]);
+  assert.deepEqual(conditionsFor({ prompt: "매일 데이터 수집해서 배치로 돌려줘" }), ["automation"]);
+  assert.deepEqual(conditionsFor({ prompt: "이 버그 고치고 커밋해" }), ["code", "commit"]);
+  assert.deepEqual(conditionsFor({ prompt: "go" }), ["code", "plan"]);
+  assert.deepEqual(conditionsFor({ prompt: "gch가 뭐였지?" }), []);
+  assert.deepEqual(conditionsFor({ prompt: "build guide 어디 있어?" }), []);
+});
+
+test("entries can be picked out of compiled markdown", () => {
+  const markdown = "## [MUST OBEY]\n- **[rule-a] A**: one\n  more\n- **[rule-b] B**: two\n\n## [AVOID]\n(none)";
+  assert.equal(pickEntries(markdown, (id) => id !== "rule-a"), "## [MUST OBEY]\n- **[rule-b] B**: two\n");
+  assert.equal(pickEntries(markdown, (id) => id === "rule-a"), "## [MUST OBEY]\n- **[rule-a] A**: one\n  more");
+});
