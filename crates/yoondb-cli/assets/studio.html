@@ -777,6 +777,13 @@
       statusActive: "Active",
       statusArchived: "Archived",
       statusAll: "All",
+      kind_constraint: "Rule to follow",
+      kind_antipattern: "Prohibited",
+      kind_exemplar: "Example",
+      kind_fact: "Fact",
+      kind_decision: "Decision",
+      kind_note: "No kind",
+      kindNoteHint: "Agents do not receive this as a rule. Edit the entry to choose its kind.",
       statusProposed: "Proposed",
       approveBtn: "Approve",
       approveStaleBtn: "Approve anyway",
@@ -874,6 +881,13 @@
       statusActive: "활성",
       statusArchived: "비활성",
       statusAll: "전체",
+      kind_constraint: "꼭 지킬 규칙",
+      kind_antipattern: "절대 금지",
+      kind_exemplar: "예시",
+      kind_fact: "사실",
+      kind_decision: "결정",
+      kind_note: "종류 없음",
+      kindNoteHint: "에이전트에게 규칙으로 전달되지 않습니다. 항목을 수정해 종류를 골라 주세요.",
       statusProposed: "승인 대기",
       approveBtn: "승인",
       approveStaleBtn: "그래도 승인",
@@ -966,7 +980,9 @@
     constraint: { code: "R:", cls: "badge-constraint" },
     antipattern: { code: "X:", cls: "badge-antipattern" },
     exemplar: { code: "E:", cls: "badge-exemplar" },
-    fact: { code: "C:", cls: "badge-fact" }
+    fact: { code: "C:", cls: "badge-fact" },
+    decision: { code: "C:", cls: "badge-default" },
+    note: { code: "?", cls: "badge-warn" }
   };
 
   const state = {
@@ -1167,7 +1183,9 @@
 
   function makeKindBadge(kind, withName) {
     const info = KIND_INFO[kind] || { code: "C:", cls: "badge-default" };
-    return makeEl("span", "badge badge-mono " + info.cls, info.code + (withName ? " " + kind : ""));
+    const badge = makeEl("span", "badge badge-mono " + info.cls, info.code + (withName ? " " + t("kind_" + kind) : ""));
+    if (kind === "note") badge.title = t("kindNoteHint");
+    return badge;
   }
 
   function clearArchiveConfirm() {
@@ -1343,7 +1361,7 @@
 
       tr.appendChild(makeEl("td", "mono", n.id));
       const tdType = makeEl("td");
-      tdType.appendChild(makeKindBadge(n.kind, false));
+      tdType.appendChild(makeKindBadge(n.kind, true));
       tr.appendChild(tdType);
 
       const tdText = makeEl("td", "truncate-cell", n.compact_text || n.title || n.content || "");
