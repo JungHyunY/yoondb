@@ -157,7 +157,7 @@ async fn agent_cannot_approve_and_proposals_cannot_be_activated_sideways() {
     assert_eq!(s.post("/v1/proposals/approve", "agent", json!({"id": id})).await.0, 403);
     let path = format!("/v1/nodes/{}/restore", id.replace(':', "%3A").replace('/', "%2F"));
     assert_eq!(s.post(&path, "user", json!({})).await.0, 400);
-    let (ok, t) = s.tool("agent", "ydb_commit_node", json!({"node": {"id": "proposal:z", "title": "z", "content": "z"}})).await;
+    let (ok, t) = s.tool("agent", "ydb_commit_node", json!({"node": {"id": "proposal:z", "node_type": "fact", "title": "z", "content": "z"}})).await;
     assert!(!ok && t.contains("reserved"), "{t}");
     assert!(s.active("rule-x").await.is_none());
 }
@@ -202,4 +202,22 @@ async fn without_the_flag_agents_write_directly() {
     let s = Server::start(false).await;
     s.tool("agent", "ydb_commit_node", json!({"node": rule("direct")})).await;
     assert_eq!(s.active("rule-x").await.unwrap()["content"], "direct");
+}
+
+#[tokio::test]
+async fn an_entry_without_a_kind_is_refused_with_the_kinds_to_choose_from() {
+    for require_approval in [true, false] {
+        let s = Server::start(require_approval).await;
+        let mut node = rule("커밋 전에 테스트를 돌린다");
+        node.as_object_mut().unwrap().remove("node_type");
+        node["kind"] = json!("constraint");
+
+        let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node, "actor_id": "agent/1"})).await;
+        assert!(!ok, "{text}");
+        assert!(text.contains("node_type") && text.contains("constraint") && text.contains("rule-x"), "{text}");
+        let (status, _) = s.post("/v1/commit", "agent", json!({"upsert_nodes": [node]})).await;
+        assert_ne!(status, 200);
+        assert!(s.proposals().await.is_empty());
+        assert!(s.active("rule-x").await.is_none());
+    }
 }

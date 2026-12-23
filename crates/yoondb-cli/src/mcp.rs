@@ -75,9 +75,6 @@ impl McpConfig {
 fn default_branch() -> String {
     "main".to_string()
 }
-fn default_node_type() -> NodeType {
-    NodeType::Note
-}
 fn default_node_status() -> NodeStatus {
     NodeStatus::Active
 }
@@ -110,8 +107,7 @@ struct CommitArgs {
 #[derive(Deserialize)]
 struct NodeArg {
     id: String,
-    #[serde(default = "default_node_type")]
-    node_type: NodeType,
+    node_type: Option<NodeType>,
     #[serde(default = "default_node_status")]
     status: NodeStatus,
     #[serde(default = "default_project")]
@@ -322,10 +318,11 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
             let mut node_ids = Vec::with_capacity(parsed.upsert_nodes.len());
             let mut mutations = Vec::new();
             for n in parsed.upsert_nodes {
+                let node_type = require_node_type(&n.id, n.node_type)?;
                 node_ids.push(n.id.clone());
                 let mut node = Node {
                     id: n.id,
-                    node_type: n.node_type,
+                    node_type,
                     status: n.status,
                     project: n.project,
                     title: n.title,
@@ -482,6 +479,41 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
     }
 }
 
+/// 종류를 빼면 규칙도 일반 메모로 저장되어 지킬 규칙으로 전달되지 않으므로 받지 않는다.
+pub(crate) fn require_node_type(id: &str, node_type: Option<NodeType>) -> Result<NodeType, String> {
+    node_type.ok_or_else(|| {
+        format!("{id}: node_type is missing. Set it to one of: {}", ENTRY_KINDS.map(|(kind, _)| kind).join(", "))
+    })
+}
+
+const ENTRY_KINDS: [(&str, &str); 5] = [
+    ("constraint", "a rule that must be followed"),
+    ("antipattern", "something that must not be done"),
+    ("decision", "what the user decided and why"),
+    ("fact", "background that is not visible in the code"),
+    ("exemplar", "an example of input and output"),
+];
+
+fn entry_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["id", "node_type", "project", "title", "content"],
+        "properties": {
+            "id": { "type": "string", "description": "Reuse the id of an entry to update it" },
+            "node_type": {
+                "type": "string",
+                "enum": ENTRY_KINDS.map(|(kind, _)| kind),
+                "description": ENTRY_KINDS.map(|(kind, meaning)| format!("{kind}: {meaning}")).join("; ")
+            },
+            "project": { "type": "string", "description": "Project folder name, or * for every project" },
+            "title": { "type": "string" },
+            "content": { "type": "string" },
+            "tags": { "type": "array", "items": { "type": "string" } },
+            "metadata": { "type": "object" }
+        }
+    })
+}
+
 pub fn tool_definitions() -> Value {
     json!([
         {
@@ -508,7 +540,7 @@ pub fn tool_definitions() -> Value {
                     "actor_id": { "type": "string", "description": "Unique agent or model identifier (e.g. claude-code:sonnet-4, ollama:gemma4:31b)" },
                     "actor_type": { "type": "string", "enum": ["agent", "model", "user", "service", "unknown"], "default": "unknown" },
                     "session_id": { "type": "string" },
-                    "upsert_nodes": { "type": "array" },
+                    "upsert_nodes": { "type": "array", "items": entry_schema() },
                     "delete_nodes": { "type": "array", "items": { "type": "string" } },
                     "upsert_edges": { "type": "array" },
                     "delete_edges": { "type": "array", "items": { "type": "string" } }
@@ -527,7 +559,7 @@ pub fn tool_definitions() -> Value {
                     "actor_id": { "type": "string", "description": "Unique agent or model identifier (e.g. claude-code:sonnet-4, ollama:gemma4:31b)" },
                     "actor_type": { "type": "string", "enum": ["agent", "model", "user", "service", "unknown"], "default": "unknown" },
                     "session_id": { "type": "string" },
-                    "node": { "type": "object" }
+                    "node": entry_schema()
                 }
             }
         },

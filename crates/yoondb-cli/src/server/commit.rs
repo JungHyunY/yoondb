@@ -23,6 +23,7 @@ use yoondb_core::TxMutation;
 use yoondb_core::rfc3339_utc_now;
 
 use crate::maintenance::run_compact;
+use crate::mcp::require_node_type;
 
 use super::actor::{header_str, resolve_actor_context};
 use super::proposals::{needs_approval, to_proposals};
@@ -30,9 +31,6 @@ use super::{AppState};
 
 pub(super) fn default_branch() -> String {
     "main".to_string()
-}
-fn default_node_type() -> NodeType {
-    NodeType::Note
 }
 fn default_node_status() -> NodeStatus {
     NodeStatus::Active
@@ -66,8 +64,7 @@ pub(super) struct HttpCommitRequest {
 #[derive(Deserialize)]
 pub(super) struct HttpNodeArg {
     pub(super) id: String,
-    #[serde(default = "default_node_type")]
-    node_type: NodeType,
+    node_type: Option<NodeType>,
     #[serde(default = "default_node_status")]
     status: NodeStatus,
     #[serde(default = "default_project")]
@@ -99,10 +96,11 @@ pub(super) async fn execute_commit(
     let mut mutations = Vec::new();
 
     for n in parsed.upsert_nodes {
+        let node_type = require_node_type(&n.id, n.node_type)?;
         node_ids.push(n.id.clone());
         let mut node = Node {
             id: n.id,
-            node_type: n.node_type,
+            node_type,
             status: n.status,
             project: n.project,
             title: n.title,

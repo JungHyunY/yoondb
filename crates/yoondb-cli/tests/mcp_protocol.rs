@@ -54,3 +54,34 @@ fn mcp_stdio_initialize_commit_query_and_capsule() {
     let _ = fs::remove_file(&path);
     let _ = fs::remove_file(yoondb_core::default_audit_log_path(&path));
 }
+
+#[test]
+fn agents_are_told_the_entry_format_and_an_entry_without_a_kind_is_refused() {
+    let path = temp_db_path("kind");
+    let cfg = McpConfig { db_path: path.clone(), embedder: None };
+    let input = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ydb_commit_node","arguments":{"node":{"id":"rule-x","title":"t","content":"c"}}}}"#, "\n"
+    );
+    let mut output = Vec::new();
+    handle_stdio(Cursor::new(input.as_bytes()), &mut output, &cfg).unwrap();
+    let lines: Vec<Value> =
+        String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+
+    let tools = lines[0]["result"]["tools"].as_array().unwrap();
+    let schema_of = |name: &str| &tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"]["properties"];
+    for node in [&schema_of("ydb_commit_node")["node"], &schema_of("ydb_commit")["upsert_nodes"]["items"]] {
+        assert_eq!(node["required"], serde_json::json!(["id", "node_type", "project", "title", "content"]));
+        let kinds = node["properties"]["node_type"]["enum"].as_array().unwrap();
+        for kind in kinds {
+            serde_json::from_value::<yoondb_core::NodeType>(kind.clone()).unwrap();
+        }
+        assert!(!kinds.contains(&"note".into()));
+    }
+
+    assert_eq!(lines[1]["result"]["isError"], true);
+    assert!(lines[1]["result"]["content"][0]["text"].as_str().unwrap().contains("node_type"));
+
+    let _ = fs::remove_file(&path);
+    let _ = fs::remove_file(yoondb_core::default_audit_log_path(&path));
+}
