@@ -78,9 +78,6 @@ fn default_branch() -> String {
 fn default_node_status() -> NodeStatus {
     NodeStatus::Active
 }
-fn default_project() -> String {
-    "default".to_string()
-}
 
 #[derive(Deserialize)]
 struct CommitArgs {
@@ -110,8 +107,7 @@ struct NodeArg {
     node_type: Option<NodeType>,
     #[serde(default = "default_node_status")]
     status: NodeStatus,
-    #[serde(default = "default_project")]
-    project: String,
+    project: Option<String>,
     title: String,
     content: String,
     #[serde(default)]
@@ -318,13 +314,13 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
             let mut node_ids = Vec::with_capacity(parsed.upsert_nodes.len());
             let mut mutations = Vec::new();
             for n in parsed.upsert_nodes {
-                let node_type = require_node_type(&n.id, n.node_type)?;
+                let (node_type, project) = require_destination(&n.id, n.node_type, n.project)?;
                 node_ids.push(n.id.clone());
                 let mut node = Node {
                     id: n.id,
                     node_type,
                     status: n.status,
-                    project: n.project,
+                    project,
                     title: n.title,
                     content: n.content,
                     tags: n.tags,
@@ -479,11 +475,18 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
     }
 }
 
-/// 종류를 빼면 규칙도 일반 메모로 저장되어 지킬 규칙으로 전달되지 않으므로 받지 않는다.
-pub(crate) fn require_node_type(id: &str, node_type: Option<NodeType>) -> Result<NodeType, String> {
-    node_type.ok_or_else(|| {
-        format!("{id}: node_type is missing. Set it to one of: {}", ENTRY_KINDS.map(|(kind, _)| kind).join(", "))
-    })
+/// 종류를 빼면 규칙으로, 프로젝트를 빼면 어느 프로젝트에도 전달되지 않는다. 조용히 기본값을 넣지 않고 되묻는다.
+pub(crate) fn require_destination(
+    id: &str,
+    node_type: Option<NodeType>,
+    project: Option<String>,
+) -> Result<(NodeType, String), String> {
+    let kinds = || ENTRY_KINDS.map(|(kind, _)| kind).join(", ");
+    let node_type = node_type.ok_or_else(|| format!("{id}: node_type is missing. Set it to one of: {}", kinds()))?;
+    let project = project.filter(|p| !p.trim().is_empty()).ok_or_else(|| {
+        format!("{id}: project is missing. Set it to the project folder name, or * for every project")
+    })?;
+    Ok((node_type, project))
 }
 
 const ENTRY_KINDS: [(&str, &str); 5] = [

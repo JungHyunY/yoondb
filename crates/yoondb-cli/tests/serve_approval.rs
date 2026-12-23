@@ -157,7 +157,7 @@ async fn agent_cannot_approve_and_proposals_cannot_be_activated_sideways() {
     assert_eq!(s.post("/v1/proposals/approve", "agent", json!({"id": id})).await.0, 403);
     let path = format!("/v1/nodes/{}/restore", id.replace(':', "%3A").replace('/', "%2F"));
     assert_eq!(s.post(&path, "user", json!({})).await.0, 400);
-    let (ok, t) = s.tool("agent", "ydb_commit_node", json!({"node": {"id": "proposal:z", "node_type": "fact", "title": "z", "content": "z"}})).await;
+    let (ok, t) = s.tool("agent", "ydb_commit_node", json!({"node": {"id": "proposal:z", "node_type": "fact", "project": "app", "title": "z", "content": "z"}})).await;
     assert!(!ok && t.contains("reserved"), "{t}");
     assert!(s.active("rule-x").await.is_none());
 }
@@ -220,4 +220,14 @@ async fn an_entry_without_a_kind_is_refused_with_the_kinds_to_choose_from() {
         assert!(s.proposals().await.is_empty());
         assert!(s.active("rule-x").await.is_none());
     }
+}
+
+#[tokio::test]
+async fn an_entry_without_a_project_is_refused() {
+    let s = Server::start(true).await;
+    let mut node = rule("커밋 전에 테스트를 돌린다");
+    node.as_object_mut().unwrap().remove("project");
+    let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node, "actor_id": "agent/1"})).await;
+    assert!(!ok && text.contains("project is missing"), "{text}");
+    assert!(s.proposals().await.is_empty());
 }

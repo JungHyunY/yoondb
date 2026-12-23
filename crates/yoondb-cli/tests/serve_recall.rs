@@ -166,7 +166,7 @@ async fn one_failing_entry_does_not_block_the_others() {
     s.up.store(true, Ordering::SeqCst);
     let nodes: Vec<Value> = ["a-poison", "b-dog", "c-money"]
         .iter()
-        .map(|id| json!({"id": id, "title": id, "content": id, "project": "*"}))
+        .map(|id| json!({"id": id, "node_type": "fact", "title": id, "content": id, "project": "*"}))
         .collect();
     s.tool("ydb_commit", json!({"upsert_nodes": nodes})).await;
     s.wait_until_pending_is(1).await;
