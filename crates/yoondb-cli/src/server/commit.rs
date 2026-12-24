@@ -15,15 +15,11 @@ use yoondb_core::ActorContext;
 use yoondb_core::ActorType;
 use yoondb_core::AuditRecord;
 use yoondb_core::Edge;
-use yoondb_core::EmbedStatus;
-use yoondb_core::Node;
-use yoondb_core::NodeStatus;
-use yoondb_core::NodeType;
 use yoondb_core::TxMutation;
 use yoondb_core::rfc3339_utc_now;
 
 use crate::maintenance::run_compact;
-use crate::mcp::require_destination;
+use crate::mcp::NodeArg;
 
 use super::actor::{header_str, resolve_actor_context};
 use super::proposals::{needs_approval, to_proposals};
@@ -31,9 +27,6 @@ use super::{AppState};
 
 pub(super) fn default_branch() -> String {
     "main".to_string()
-}
-fn default_node_status() -> NodeStatus {
-    NodeStatus::Active
 }
 
 #[derive(Deserialize)]
@@ -49,28 +42,13 @@ pub(super) struct HttpCommitRequest {
     #[serde(default)]
     pub(super) session_id: Option<String>,
     #[serde(default)]
-    pub(super) upsert_nodes: Vec<HttpNodeArg>,
+    pub(super) upsert_nodes: Vec<NodeArg>,
     #[serde(default)]
     pub(super) delete_nodes: Vec<String>,
     #[serde(default)]
     pub(super) upsert_edges: Vec<Edge>,
     #[serde(default)]
     pub(super) delete_edges: Vec<String>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct HttpNodeArg {
-    pub(super) id: String,
-    node_type: Option<NodeType>,
-    #[serde(default = "default_node_status")]
-    status: NodeStatus,
-    project: Option<String>,
-    title: String,
-    content: String,
-    #[serde(default)]
-    tags: Vec<String>,
-    #[serde(default)]
-    metadata: Option<Value>,
 }
 
 pub(super) fn now_ms() -> u64 {
@@ -92,20 +70,8 @@ pub(super) async fn execute_commit(
     let mut mutations = Vec::new();
 
     for n in parsed.upsert_nodes {
-        let (node_type, project) = require_destination(&n.id, n.node_type, n.project)?;
-        node_ids.push(n.id.clone());
-        let mut node = Node {
-            id: n.id,
-            node_type,
-            status: n.status,
-            project,
-            title: n.title,
-            content: n.content,
-            tags: n.tags,
-            metadata: n.metadata.unwrap_or_else(|| json!({})),
-            embed_status: EmbedStatus::Pending,
-            updated_at_ms: updated_ms,
-        };
+        let mut node = n.into_node(updated_ms)?;
+        node_ids.push(node.id.clone());
         actor.stamp_node_metadata(&mut node, &ts_rfc3339);
         mutations.push(TxMutation::UpsertNode(node));
     }

@@ -102,8 +102,8 @@ struct CommitArgs {
 }
 
 #[derive(Deserialize)]
-struct NodeArg {
-    id: String,
+pub(crate) struct NodeArg {
+    pub(crate) id: String,
     node_type: Option<NodeType>,
     #[serde(default = "default_node_status")]
     status: NodeStatus,
@@ -114,6 +114,24 @@ struct NodeArg {
     tags: Vec<String>,
     #[serde(default)]
     metadata: Option<Value>,
+}
+
+impl NodeArg {
+    pub(crate) fn into_node(self, updated_at_ms: u64) -> Result<Node, String> {
+        let (node_type, project) = require_destination(&self.id, self.node_type, self.project)?;
+        Ok(Node {
+            id: self.id,
+            node_type,
+            status: self.status,
+            project,
+            title: self.title,
+            content: self.content,
+            tags: self.tags,
+            metadata: self.metadata.unwrap_or_else(|| json!({})),
+            embed_status: EmbedStatus::Pending,
+            updated_at_ms,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -314,20 +332,8 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
             let mut node_ids = Vec::with_capacity(parsed.upsert_nodes.len());
             let mut mutations = Vec::new();
             for n in parsed.upsert_nodes {
-                let (node_type, project) = require_destination(&n.id, n.node_type, n.project)?;
-                node_ids.push(n.id.clone());
-                let mut node = Node {
-                    id: n.id,
-                    node_type,
-                    status: n.status,
-                    project,
-                    title: n.title,
-                    content: n.content,
-                    tags: n.tags,
-                    metadata: n.metadata.unwrap_or_else(|| json!({})),
-                    embed_status: EmbedStatus::Pending,
-                    updated_at_ms: now,
-                };
+                let mut node = n.into_node(now)?;
+                node_ids.push(node.id.clone());
                 actor.stamp_node_metadata(&mut node, &ts_rfc3339);
                 mutations.push(TxMutation::UpsertNode(node));
             }
@@ -476,7 +482,7 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
 }
 
 /// 종류를 빼면 규칙으로, 프로젝트를 빼면 어느 프로젝트에도 전달되지 않는다. 조용히 기본값을 넣지 않고 되묻는다.
-pub(crate) fn require_destination(
+fn require_destination(
     id: &str,
     node_type: Option<NodeType>,
     project: Option<String>,
