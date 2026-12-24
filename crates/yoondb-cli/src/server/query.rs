@@ -15,6 +15,7 @@ use yoondb_core::NODE_STATUS_ARCHIVED;
 use yoondb_core::NODE_STATUS_PROPOSED;
 use yoondb_core::Node;
 use yoondb_core::effective_node_status;
+use yoondb_core::node_priority;
 
 use super::{AppState};
 use super::nodes::{node_to_api_json};
@@ -377,11 +378,7 @@ pub(super) async fn handle_query(
                     continue;
                 }
             }
-            let prio = node
-                .metadata
-                .get("priority")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0);
+            let prio = node_priority(&node);
             if let Some(eq_p) = parsed.exact_priority {
                 if prio != eq_p {
                     continue;
@@ -434,9 +431,7 @@ pub(super) async fn handle_query(
             "kind" => format!("{:?}", a.node_type).cmp(&format!("{:?}", b.node_type)),
             "status" => effective_node_status(a).cmp(effective_node_status(b)),
             _ => {
-                let pa = a.metadata.get("priority").and_then(|v| v.as_i64()).unwrap_or(0);
-                let pb = b.metadata.get("priority").and_then(|v| v.as_i64()).unwrap_or(0);
-                pa.cmp(&pb)
+                node_priority(a).cmp(&node_priority(b))
             }
         };
         let directed = if sort_asc { ord } else { ord.reverse() };

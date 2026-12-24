@@ -20,7 +20,7 @@ pub use audit::{
 };
 pub use capsule::{render_diff_capsule, render_snapshot_capsule};
 pub use compiler::{
-    compile_context_from_state, estimate_tokens, fnv1a_64_hex, CompileFormat, CompileProfile,
+    compile_context_from_state, estimate_tokens, fnv1a_64_hex, node_priority, CompileFormat, CompileProfile,
     CompileRequest, CompileStats, CompiledContext, ExplainDecision, ExplainEntry, ExplainReason,
     DEFAULT_COMPACT_FORMAT,
 };

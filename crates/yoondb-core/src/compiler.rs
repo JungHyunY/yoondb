@@ -816,7 +816,8 @@ pub fn compile_context_from_state_cached(
     })
 }
 
-fn node_priority(node: &Node) -> i64 {
+/// Higher values sort first. Missing priority counts as 0.
+pub fn node_priority(node: &Node) -> i64 {
     node.metadata
         .get("priority")
         .and_then(|v| v.as_i64())

@@ -25,6 +25,7 @@ use yoondb_core::NodeType;
 use yoondb_core::TxMutation;
 use yoondb_core::effective_node_status;
 use yoondb_core::is_node_archived;
+use yoondb_core::node_priority;
 use yoondb_core::preserve_creation_metadata;
 use yoondb_core::rfc3339_utc_now;
 use yoondb_core::stamp_archive_metadata;
@@ -41,11 +42,7 @@ pub(super) fn node_to_api_json(node: &Node) -> Value {
         .and_then(|v| v.as_str().map(ToOwned::to_owned))
         .unwrap_or_else(|| "note".to_string());
     let status_str = effective_node_status(node);
-    let priority = node
-        .metadata
-        .get("priority")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0);
+    let priority = node_priority(node);
     let compact_text = node
         .metadata
         .get("compact_text")
@@ -216,11 +213,7 @@ pub(super) async fn handle_nodes(
                 continue;
             }
         }
-        let priority = node
-            .metadata
-            .get("priority")
-            .and_then(|v| v.as_i64())
-            .unwrap_or(0);
+        let priority = node_priority(&node);
         let val = node_to_api_json(&node);
         items.push((priority, node.updated_at_ms, node.id, val));
     }
