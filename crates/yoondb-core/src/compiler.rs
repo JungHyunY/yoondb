@@ -397,6 +397,7 @@ pub fn compile_context_from_state_cached(
             &active_nodes,
             vectors,
             req,
+            req.project.as_deref().map(with_shared),
             vec![NodeType::Antipattern],
             fetch_limit,
             &seen_ids,
@@ -441,12 +442,15 @@ pub fn compile_context_from_state_cached(
         seen_ids.insert(n.id.clone());
     }
 
+    let own_project = req.project.clone().map(|p| vec![p]);
+
     // 2c. Few-Shot: Exemplars
     let exemplars = if max_exemplars > 0 {
         query_channel(
             &active_nodes,
             vectors,
             req,
+            own_project.clone(),
             vec![NodeType::Exemplar],
             max_exemplars,
             &seen_ids,
@@ -465,6 +469,7 @@ pub fn compile_context_from_state_cached(
             &active_nodes,
             vectors,
             req,
+            own_project,
             vec![
                 NodeType::Decision,
                 NodeType::Fact,
@@ -824,10 +829,16 @@ pub fn node_priority(node: &Node) -> i64 {
         .unwrap_or(0)
 }
 
+/// The projects whose entries apply when compiling for `project`: its own and the shared ones.
+fn with_shared(project: &str) -> Vec<String> {
+    vec![project.to_string(), "*".to_string()]
+}
+
 fn query_channel(
     active_nodes: &HashMap<String, (u64, Node)>,
     vectors: &HashMap<(u64, String), Vec<half::f16>>,
     req: &CompileRequest,
+    projects: Option<Vec<String>>,
     kinds: Vec<NodeType>,
     limit: usize,
     exclude_ids: &HashSet<String>,
@@ -842,8 +853,8 @@ fn query_channel(
         branch: req.branch.clone(),
         as_of: req.as_of,
         filter: QueryFilter {
-            project: req.project.clone(),
-            projects: None,
+            project: None,
+            projects,
             node_types: Some(kinds),
             statuses: Some(vec![NodeStatus::Active]),
             tags_all: if req.tags.is_empty() {

@@ -1090,3 +1090,31 @@ fn compile_explain_omits_explain_when_false_backward_compat() {
 
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn shared_antipatterns_apply_to_every_project_like_shared_constraints() {
+    let db_path = temp_db_path("shared_antipatterns");
+    let mut db = YoonDb::open(&db_path).unwrap();
+    let node = |id: &str, kind, project: &str| TxMutation::UpsertNode(make_node(id, kind, project, id, "body"));
+    db.commit(
+        "main",
+        "seed",
+        vec![
+            node("rule-shared", NodeType::Constraint, "*"),
+            node("anti-shared", NodeType::Antipattern, "*"),
+            node("anti-app", NodeType::Antipattern, "app"),
+            node("anti-other", NodeType::Antipattern, "other"),
+            node("fact-shared", NodeType::Fact, "*"),
+        ],
+    )
+    .unwrap();
+
+    let compiled = db
+        .compile_context(&CompileRequest { project: Some("app".into()), ..Default::default() })
+        .unwrap();
+
+    let mut ids = compiled.included_ids;
+    ids.sort();
+    assert_eq!(ids, ["anti-app", "anti-shared", "rule-shared"]);
+    let _ = std::fs::remove_file(&db_path);
+}
