@@ -362,6 +362,10 @@
   .bar-row { display: grid; grid-template-columns: 95px 1fr 38px; align-items: center; gap: 8px; font-size: 12px; }
   .bar-track { height: 8px; background: var(--surface-subtle); border-radius: 4px; overflow: hidden; }
   .bar-fill { height: 100%; background: var(--accent); border-radius: 4px; }
+  .origin { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+  .origin-warn { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+  .row-note { color: var(--text-subtle); font-size: 12px; }
+  .row-note.warn { color: var(--warn-fg); }
   .lineage-list { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
   .lineage-item {
     display: flex;
@@ -402,6 +406,7 @@
   .toast.show { opacity: 1; }
   .toast.err { background: var(--err-fg); }
   .query-bar { display: flex; gap: 8px; align-items: center; }
+  .proposal-cell { min-width: 200px; }
   .truncate-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
@@ -777,6 +782,11 @@
       statusActive: "Active",
       statusArchived: "Archived",
       statusAll: "All",
+      userSaid: "Your own words",
+      agentAdded: "Added by the agent",
+      notUserSaid: "You did not say this. The agent suggests it.",
+      savedContent: "What will be saved",
+      currentContent: "What is saved now",
       kind_constraint: "Rule to follow",
       kind_antipattern: "Prohibited",
       kind_exemplar: "Example",
@@ -881,6 +891,11 @@
       statusActive: "활성",
       statusArchived: "비활성",
       statusAll: "전체",
+      userSaid: "하신 말씀 그대로",
+      agentAdded: "에이전트가 덧붙임",
+      notUserSaid: "하신 말씀이 아닙니다. 에이전트가 제안한 내용입니다.",
+      savedContent: "저장될 내용",
+      currentContent: "지금 저장된 내용",
       kind_constraint: "꼭 지킬 규칙",
       kind_antipattern: "절대 금지",
       kind_exemplar: "예시",
@@ -1240,6 +1255,19 @@
     return wrap;
   }
 
+  /** 사용자가 한 말과 에이전트가 덧붙인 것. 기록이 없으면 undefined, 한 말이 없다고 밝혔으면 빈 글이다. */
+  function originOf(row) {
+    const meta = row.metadata || {};
+    return { said: row.user_said ?? meta.user_said, added: row.agent_added ?? meta.agent_added };
+  }
+
+  function makeOrigin(labelKey, text) {
+    const box = makeEl("div", "origin");
+    box.appendChild(makeEl("div", "panel-subtitle", t(labelKey)));
+    box.appendChild(makeEl("div", "card-content", text));
+    return box;
+  }
+
   function renderInspector() {
     const host = $("inspectorBody");
     clearEl(host);
@@ -1255,14 +1283,19 @@
     top.appendChild(makeEl("span", "badge badge-default mono", row.id));
     host.appendChild(top);
 
-    host.appendChild(makeEl("div", "card-content", row.content || row.title || ""));
+    const origin = originOf(row);
+    if (origin.said) host.appendChild(makeOrigin("userSaid", origin.said));
+    else if (origin.said === "") host.appendChild(makeEl("div", "origin origin-warn", t("notUserSaid")));
+    if (origin.said !== undefined && row.status === "proposed") host.appendChild(makeOrigin("savedContent", row.content || ""));
+    else host.appendChild(makeEl("div", "card-content", row.content || row.title || ""));
+    if (origin.added) host.appendChild(makeOrigin("agentAdded", origin.added));
     if (row.compact_text) host.appendChild(makeEl("div", "card-summary", row.compact_text));
 
     if (row.status === "proposed" && row.op) {
       const effect = row.op === "delete" ? "proposalDelete" : (row.current ? "proposalUpdate" : "proposalNew");
       host.appendChild(makeEl("div", "panel-subtitle", row.project + " / " + row.target_id + " · " + t(effect)));
       if (row.target_changed) host.appendChild(makeEl("div", "err-text", t("proposalStale")));
-      if (row.current && row.op !== "delete") host.appendChild(makeEl("div", "card-content", row.current.content));
+      if (row.current && row.op !== "delete") host.appendChild(makeOrigin("currentContent", row.current.content));
     }
 
     const lineage = makeEl("div", "lineage-list");
@@ -1338,7 +1371,9 @@
       { key: "committed_at", label: "Updated", sortable: true },
       { key: "actions", label: "Actions", sortable: false }
     ];
-    cols.forEach((c) => {
+    // 승인 대기에서는 모든 행이 같거나 비어 있는 열을 빼서 승인 버튼이 화면 안에 들어오게 한다.
+    const proposals = state.filterStatus === "proposed";
+    cols.filter((c) => !proposals || !["tags", "priority", "status"].includes(c.key)).forEach((c) => {
       const arrow = state.sortCol === c.key ? (state.sortDir === "asc" ? " ▲" : " ▼") : "";
       const th = makeEl("th", c.sortable ? "sortable" : "", c.label + arrow);
       if (c.sortable) {
@@ -1359,21 +1394,28 @@
       const tr = makeEl("tr", "clickable" + (n.status === "archived" ? " archived" : "") + (isSel ? " selected" : ""));
       tr.addEventListener("click", () => { state.selectedRow = n; renderExplorer(); renderInspector(); });
 
-      tr.appendChild(makeEl("td", "mono", n.id));
+      tr.appendChild(makeEl("td", "mono", proposals ? n.target_id : n.id));
       const tdType = makeEl("td");
       tdType.appendChild(makeKindBadge(n.kind, true));
       tr.appendChild(tdType);
 
-      const tdText = makeEl("td", "truncate-cell", n.compact_text || n.title || n.content || "");
+      const tdText = makeEl("td", proposals ? "proposal-cell" : "truncate-cell", n.compact_text || n.title || n.content || "");
       tdText.title = n.content || "";
+      if (proposals) {
+        const { said } = originOf(n);
+        if (said) tdText.appendChild(makeEl("div", "row-note", "“" + said + "”"));
+        else if (said === "") tdText.appendChild(makeEl("div", "row-note warn", t("notUserSaid")));
+      }
       tr.appendChild(tdText);
 
-      tr.appendChild(makeEl("td", "mono", Array.isArray(n.tags) && n.tags.length ? n.tags.join(", ") : "-"));
-      tr.appendChild(makeEl("td", "mono", String(n.priority || 0)));
+      if (!proposals) {
+        tr.appendChild(makeEl("td", "mono", Array.isArray(n.tags) && n.tags.length ? n.tags.join(", ") : "-"));
+        tr.appendChild(makeEl("td", "mono", String(n.priority || 0)));
 
-      const tdSt = makeEl("td");
-      tdSt.appendChild(makeEl("span", "badge " + statusBadge(n.status), n.status));
-      tr.appendChild(tdSt);
+        const tdSt = makeEl("td");
+        tdSt.appendChild(makeEl("span", "badge " + statusBadge(n.status), n.status));
+        tr.appendChild(tdSt);
+      }
 
       tr.appendChild(makeEl("td", "mono", n.actor_id || "-"));
       tr.appendChild(makeEl("td", "mono", n.committed_at ? n.committed_at.slice(0, 19).replace("T", " ") : "-"));
