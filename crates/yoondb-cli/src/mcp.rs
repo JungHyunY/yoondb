@@ -114,11 +114,19 @@ pub(crate) struct NodeArg {
     tags: Vec<String>,
     #[serde(default)]
     metadata: Option<Value>,
+    user_said: Option<String>,
+    agent_added: Option<String>,
 }
 
 impl NodeArg {
     pub(crate) fn into_node(self, updated_at_ms: u64) -> Result<Node, String> {
         let (node_type, project) = require_destination(&self.id, self.node_type, self.project)?;
+        let mut metadata = self.metadata.unwrap_or_else(|| json!({}));
+        for (field, text) in [(USER_SAID, self.user_said), (AGENT_ADDED, self.agent_added)] {
+            if let (Some(text), Some(fields)) = (text, metadata.as_object_mut()) {
+                fields.insert(field.to_string(), json!(text.trim()));
+            }
+        }
         Ok(Node {
             id: self.id,
             node_type,
@@ -127,7 +135,7 @@ impl NodeArg {
             title: self.title,
             content: self.content,
             tags: self.tags,
-            metadata: self.metadata.unwrap_or_else(|| json!({})),
+            metadata,
             embed_status: EmbedStatus::Pending,
             updated_at_ms,
         })
@@ -481,6 +489,27 @@ pub fn dispatch_tool(cfg: &McpConfig, name: &str, args: Value) -> Result<String,
     }
 }
 
+pub(crate) const USER_SAID: &str = "user_said";
+pub(crate) const AGENT_ADDED: &str = "agent_added";
+
+/// 규칙과 결정은 사용자의 말에서 나온다. 에이전트가 잘못 풀거나 덧붙인 것을 승인할 때 알아볼 수 있도록
+/// 사용자가 한 말과 에이전트가 보탠 것을 따로 밝히게 한다. 사용자가 한 말이 없으면 빈 글로 밝힌다.
+pub(crate) fn require_origin(node: &Node) -> Result<(), String> {
+    if !matches!(node.node_type, NodeType::Constraint | NodeType::Antipattern | NodeType::Decision) {
+        return Ok(());
+    }
+    let id = &node.id;
+    let said = node.metadata.get(USER_SAID).and_then(Value::as_str).ok_or_else(|| {
+        format!("{id}: user_said is missing. Copy the user's own words exactly, without translating or rewording. If the user did not say this, set it to \"\"")
+    })?;
+    if !said.is_empty() && node.metadata.get(AGENT_ADDED).is_none() {
+        return Err(format!(
+            "{id}: agent_added is missing. List what the entry says beyond the user's words: your reading of an unclear word, methods, file names, numbers. If nothing, set it to \"\""
+        ));
+    }
+    Ok(())
+}
+
 /// 종류를 빼면 규칙으로, 프로젝트를 빼면 어느 프로젝트에도 전달되지 않는다. 조용히 기본값을 넣지 않고 되묻는다.
 fn require_destination(
     id: &str,
@@ -520,6 +549,8 @@ fn entry_schema() -> Value {
             "project": { "type": "string", "description": "Project folder name, or * for every project" },
             "title": { "type": "string" },
             "content": { "type": "string" },
+            "user_said": { "type": "string", "description": "Required for constraint, antipattern and decision: the user's own words, copied exactly. \"\" if the user did not say this" },
+            "agent_added": { "type": "string", "description": "Required with user_said: what the entry says beyond those words (your reading of an unclear word, methods, file names, numbers), in the user's language. \"\" if nothing" },
             "tags": { "type": "array", "items": { "type": "string" } },
             "metadata": { "type": "object" }
         }

@@ -77,6 +77,7 @@ fn agents_are_told_the_entry_format_and_an_entry_without_a_kind_is_refused() {
             serde_json::from_value::<yoondb_core::NodeType>(kind.clone()).unwrap();
         }
         assert!(!kinds.contains(&"note".into()));
+        assert!(node["properties"]["user_said"].is_object() && node["properties"]["agent_added"].is_object());
     }
 
     assert_eq!(lines[1]["result"]["isError"], true);

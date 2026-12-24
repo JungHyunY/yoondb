@@ -29,6 +29,8 @@ use yoondb_core::YoonDb;
 use yoondb_core::is_proposal;
 use yoondb_core::rfc3339_utc_now;
 
+use crate::mcp::{AGENT_ADDED, USER_SAID, require_origin};
+
 use super::AppState;
 use super::actor::resolve_actor_context;
 use super::commit::{default_branch, now_ms};
@@ -79,6 +81,7 @@ pub(super) fn to_proposals(
                     return Err(format!("ids starting with '{PROPOSAL_ID_PREFIX}' are reserved"));
                 }
                 TxMutation::UpsertNode(node) => {
+                    require_origin(&node)?;
                     let existing = current.get(&node.id);
                     Proposal::upsert(node, existing)
                 }
@@ -129,6 +132,9 @@ pub(super) async fn handle_list_proposals(
             let mut item = node_to_api_json(node);
             item["project"] = json!(node.project);
             item["op"] = json!(proposal.op);
+            for field in [USER_SAID, AGENT_ADDED] {
+                item[field] = json!(proposal.node.as_ref().and_then(|n| n.metadata.get(field)));
+            }
             item["target_id"] = json!(proposal.target_id);
             item["target_changed"] = json!(target_changed(&proposal, current));
             item["current"] = json!(current.map(node_to_api_json));

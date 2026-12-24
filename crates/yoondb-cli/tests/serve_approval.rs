@@ -93,7 +93,8 @@ impl Drop for Server {
 }
 
 fn rule(content: &str) -> Value {
-    json!({"id": "rule-x", "node_type": "constraint", "project": "app", "title": "Rule X", "content": content})
+    json!({"id": "rule-x", "node_type": "constraint", "project": "app", "title": "Rule X", "content": content,
+        "user_said": content, "agent_added": ""})
 }
 
 #[tokio::test]
@@ -242,4 +243,49 @@ async fn an_entry_saved_as_a_note_is_refused_like_one_without_a_kind() {
     let (status, _) = s.post("/v1/commit", "agent", json!({"upsert_nodes": [node]})).await;
     assert_ne!(status, 200);
     assert!(s.proposals().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_proposed_rule_or_decision_must_say_what_the_user_said_and_what_the_agent_added() {
+    let s = Server::start(true).await;
+    let said = "직접 고칠 수 있게 해 줘";
+    for kind in ["constraint", "antipattern", "decision"] {
+        let mut node = rule("다른 에이전트도 고칠 수 있게 만든다");
+        node["node_type"] = json!(kind);
+        for (field, value) in [("user_said", said), ("agent_added", "안내서를 적는다")] {
+            node.as_object_mut().unwrap().remove(field);
+            let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node})).await;
+            assert!(!ok && text.contains("rule-x") && text.contains(field), "{kind} {field}: {text}");
+            assert!(s.proposals().await.is_empty());
+            node[field] = json!(value);
+        }
+        let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node})).await;
+        assert!(ok, "{text}");
+        let shown = s.proposals().await.remove(0);
+        assert_eq!((&shown["user_said"], &shown["agent_added"]), (&json!(said), &json!("안내서를 적는다")));
+        s.post("/v1/proposals/approve", "user", json!({"id": shown["id"], "force": true})).await;
+        assert_eq!(s.active("rule-x").await.unwrap()["metadata"]["user_said"], said, "kept after approval");
+    }
+}
+
+#[tokio::test]
+async fn an_entry_the_user_did_not_ask_for_says_so_with_an_empty_quote() {
+    let s = Server::start(true).await;
+    let mut node = rule("커밋 전에 테스트를 돌린다");
+    node["user_said"] = json!("  ");
+    node.as_object_mut().unwrap().remove("agent_added");
+    let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node})).await;
+    assert!(ok, "{text}");
+    assert_eq!(s.proposals().await[0]["user_said"], "");
+}
+
+#[tokio::test]
+async fn facts_and_the_users_own_entries_need_no_quote() {
+    let s = Server::start(true).await;
+    let mut node = rule("서버는 두 대다");
+    node.as_object_mut().unwrap().retain(|k, _| k != "user_said" && k != "agent_added");
+    assert_eq!(s.post("/v1/commit", "user", json!({"upsert_nodes": [node]})).await.0, 200);
+    node["node_type"] = json!("fact");
+    let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node})).await;
+    assert!(ok, "{text}");
 }
