@@ -1140,3 +1140,31 @@ fn a_priority_written_as_text_orders_like_a_number() {
     assert_eq!(compiled.included_ids, ["rule-text", "rule-number"]);
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn a_query_orders_antipatterns_but_does_not_hide_them_while_there_is_room() {
+    let db_path = temp_db_path("antipattern_room");
+    let mut db = YoonDb::open(&db_path).unwrap();
+    let anti = |id: &str, content: &str| {
+        TxMutation::UpsertNode(make_node(id, NodeType::Antipattern, "*", id, content))
+    };
+    db.commit(
+        "main",
+        "seed",
+        vec![anti("anti-a", "no neon"), anti("anti-b", "no drift"), anti("anti-c", "no camera shake")],
+    )
+    .unwrap();
+    let compile = |max_antipatterns| {
+        db.compile_context(&CompileRequest {
+            query: Some("camera".into()),
+            max_antipatterns: Some(max_antipatterns),
+            ..Default::default()
+        })
+        .unwrap()
+        .included_ids
+    };
+
+    assert_eq!(compile(1), ["anti-c"]);
+    assert_eq!(compile(10), ["anti-c", "anti-a", "anti-b"]);
+    let _ = std::fs::remove_file(&db_path);
+}

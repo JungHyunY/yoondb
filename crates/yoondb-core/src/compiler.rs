@@ -393,16 +393,30 @@ pub fn compile_context_from_state_cached(
         } else {
             max_antipatterns
         };
-        query_channel(
-            &active_nodes,
-            vectors,
-            req,
-            req.project.as_deref().map(with_shared),
-            vec![NodeType::Antipattern],
-            fetch_limit,
-            &seen_ids,
-            lex_cache,
-        )
+        let antipatterns_for = |req: &CompileRequest, limit: usize, exclude_ids: &HashSet<String>| {
+            query_channel(
+                &active_nodes,
+                vectors,
+                req,
+                req.project.as_deref().map(with_shared),
+                vec![NodeType::Antipattern],
+                limit,
+                exclude_ids,
+                lex_cache,
+            )
+        };
+        let mut found = antipatterns_for(req, fetch_limit, &seen_ids);
+        // The query decides the order. A prohibition it does not mention still applies while there is room.
+        // The compact profile keeps only what matches: small models follow every prohibition they see.
+        let has_query = req.query.is_some() || req.query_vector.is_some();
+        if has_query && req.profile != CompileProfile::Compact {
+            let unranked = CompileRequest { query: None, query_vector: None, ..req.clone() };
+            let found_ids: HashSet<String> = found.iter().map(|n| n.id.clone()).collect();
+            let mut rest = antipatterns_for(&unranked, fetch_limit - found.len(), &found_ids);
+            rest.sort_by(|a, b| a.id.cmp(&b.id));
+            found.extend(rest);
+        }
+        found
     } else {
         Vec::new()
     };
