@@ -102,6 +102,7 @@ const MCP_INSTRUCTIONS = [
   "READ before starting work: call ydb_compile_context with project = the folder name under D:\\projects (use \"*\" at the root) to get the standing rules. Entries with project \"*\" apply everywhere.",
   "LOOK UP anything else with recall: query = your question in plain words, project = the folder name.",
   "WRITE as soon as it is settled, with ydb_commit_node: decisions the user confirmed and why (decision), corrections and prohibitions from the user or pitfalls likely to recur (constraint / antipattern), environment facts not visible in code or git (fact).",
+  "For a rule or a decision, user_said = the user's own words copied exactly (\"\" if the user did not say it) and agent_added = everything in the entry beyond those words: your reading of an unclear word, methods, file names. The user compares the two before approving. Never write \"the user asked for\" about something you added.",
   "Do NOT write progress notes, one-off task logs, things readable from the code, guesses, or secrets.",
   "Node ids are lowercase kebab-case with a kind prefix (rule-, anti-, decision-, fact-, example-); project-scoped ids put the project name after the prefix. Update an entry by reusing its id; do not create near-duplicates.",
   "Always pass your own agent name as actor_id.",
@@ -354,6 +355,8 @@ async function runRemember(args) {
     project: flag(args, "--project") || projectFromCwd(),
     title: required["--title"],
     content: required["--content"],
+    user_said: flag(args, "--user-said"),
+    agent_added: flag(args, "--agent-added"),
     tags: (flag(args, "--tags") || "").split(",").map((t) => t.trim()).filter(Boolean),
   };
   const { status, text } = await http("POST", "/v1/commit", {
