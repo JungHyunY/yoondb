@@ -231,3 +231,15 @@ async fn an_entry_without_a_project_is_refused() {
     assert!(!ok && text.contains("project is missing"), "{text}");
     assert!(s.proposals().await.is_empty());
 }
+
+#[tokio::test]
+async fn an_entry_saved_as_a_note_is_refused_like_one_without_a_kind() {
+    let s = Server::start(true).await;
+    let mut node = rule("커밋 전에 테스트를 돌린다");
+    node["node_type"] = json!("note");
+    let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node, "actor_id": "agent/1"})).await;
+    assert!(!ok && text.contains("rule-x") && text.contains("decision"), "{text}");
+    let (status, _) = s.post("/v1/commit", "agent", json!({"upsert_nodes": [node]})).await;
+    assert_ne!(status, 200);
+    assert!(s.proposals().await.is_empty());
+}

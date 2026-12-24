@@ -482,7 +482,10 @@ pub(crate) fn require_destination(
     project: Option<String>,
 ) -> Result<(NodeType, String), String> {
     let kinds = || ENTRY_KINDS.map(|(kind, _)| kind).join(", ");
-    let node_type = node_type.ok_or_else(|| format!("{id}: node_type is missing. Set it to one of: {}", kinds()))?;
+    // note도 규칙으로 전달되지 않으므로 종류를 빼먹은 것과 같다.
+    let node_type = node_type
+        .filter(|kind| *kind != NodeType::Note)
+        .ok_or_else(|| format!("{id}: node_type is missing or \"note\". Set it to one of: {}", kinds()))?;
     let project = project.filter(|p| !p.trim().is_empty()).ok_or_else(|| {
         format!("{id}: project is missing. Set it to the project folder name, or * for every project")
     })?;
