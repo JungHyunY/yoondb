@@ -1118,3 +1118,25 @@ fn shared_antipatterns_apply_to_every_project_like_shared_constraints() {
     assert_eq!(ids, ["anti-app", "anti-shared", "rule-shared"]);
     let _ = std::fs::remove_file(&db_path);
 }
+
+#[test]
+fn a_priority_written_as_text_orders_like_a_number() {
+    let db_path = temp_db_path("text_priority");
+    let mut db = YoonDb::open(&db_path).unwrap();
+    let with_priority = |id: &str, priority| {
+        let mut node = make_node(id, NodeType::Constraint, "*", id, "body");
+        node.metadata = json!({ "priority": priority });
+        TxMutation::UpsertNode(node)
+    };
+    db.commit(
+        "main",
+        "seed",
+        vec![with_priority("rule-number", json!(100)), with_priority("rule-text", json!("110"))],
+    )
+    .unwrap();
+
+    let compiled = db.compile_context(&CompileRequest::default()).unwrap();
+
+    assert_eq!(compiled.included_ids, ["rule-text", "rule-number"]);
+    let _ = std::fs::remove_file(&db_path);
+}

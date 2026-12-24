@@ -821,11 +821,11 @@ pub fn compile_context_from_state_cached(
     })
 }
 
-/// Higher values sort first. Missing priority counts as 0.
+/// Higher values sort first. Missing priority counts as 0. Agents sometimes send the number as text.
 pub fn node_priority(node: &Node) -> i64 {
     node.metadata
         .get("priority")
-        .and_then(|v| v.as_i64())
+        .and_then(|v| v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()))
         .unwrap_or(0)
 }
 
