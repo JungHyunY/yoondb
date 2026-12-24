@@ -14,7 +14,7 @@ import { createInterface } from "node:readline";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONDITION_TAG, conditionsFor, isAutomated, pickEntries, relatedEntries } from "./injection.mjs";
+import { CONDITION_TAG, conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
 
 const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.YOONDB_ROOT || path.resolve(TOOLS_DIR, "..");
@@ -70,11 +70,14 @@ async function ensureServer() {
   throw new Error(`yoondb memory server did not come up on ${BASE} (db: ${DB})`);
 }
 
-/** 작업 폴더가 D:\projects\<name>\... 이면 <name>, 루트면 전역(*). */
+/** 작업 폴더가 D:\projects\<name>\... 이면 <name>, 그 폴더가 git 워크트리면 원래 프로젝트, 루트면 전역(*). */
 function projectFromCwd(cwd) {
   const rel = path.relative(ROOT, path.resolve(cwd || process.cwd()));
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return GLOBAL_PROJECT;
-  return rel.split(path.sep)[0];
+  const name = rel.split(path.sep)[0];
+  const git = path.join(ROOT, name, ".git");
+  const isWorktree = fs.statSync(git, { throwIfNoEntry: false })?.isFile();
+  return (isWorktree && mainProjectOf(fs.readFileSync(git, "utf8"))) || name;
 }
 
 async function compile(request) {
@@ -126,6 +129,9 @@ async function runBridge() {
     try {
       await ensureServer();
       const headers = sessionId ? { "Mcp-Session-Id": sessionId } : {};
+      if (msg.method === "tools/call" && msg.params?.name === "ydb_compile_context") {
+        msg.params.arguments = withAllRules(msg.params.arguments || {});
+      }
       const res = await http("POST", "/mcp", msg, headers, 30000);
       const issued = res.headers.get("mcp-session-id");
       if (issued) sessionId = issued;
@@ -210,16 +216,16 @@ async function recallForPrompt(project, prompt) {
     .map((h) => `- **[${h.node.id}] ${h.node.title}** (${h.node.node_type}, ${h.node.project}): ${h.node.content}`);
 }
 
-const STANDING = { profile: "agent", format: "markdown", max_node_tokens: 4000, max_tokens: 12000, max_rules: 500, max_antipatterns: 100 };
+const STANDING = withAllRules({ profile: "agent", format: "markdown" });
 
 const compileStanding = (project) =>
   compileScoped(project, { ...STANDING, max_context: 0 }, { ...STANDING, max_context: 100 });
 
 /** 조건부 규칙의 id와 그 조건들. */
 async function conditionalEntries() {
-  const { json } = await http("GET", "/v1/nodes?status=active");
+  const { json } = await http("GET", "/v1/nodes?status=active&limit=500");
   return new Map(
-    (json?.nodes ?? json ?? [])
+    (json ?? [])
       .map((n) => [n.id, (n.tags || []).filter((t) => t.startsWith(CONDITION_TAG)).map((t) => t.slice(CONDITION_TAG.length))])
       .filter(([, conditions]) => conditions.length),
   );
@@ -274,6 +280,10 @@ async function pendingNotice() {
   return count ? `[YoonDB: ${count} proposals wait for the user's approval in Studio (${BASE}). Tell the user once.]` : "";
 }
 
+/** Claude Code는 훅 출력이 10,000자를 넘으면 파일로 빼고 앞부분만 보여준다. 머리말과 알림의 자리를 남긴다. */
+const STANDING_LIMIT = 9000;
+const RULE_ID = /^(rule|anti|constraint)-/;
+
 async function onSessionStart(input, project, scope) {
   if (input.source !== "resume") fs.rmSync(deliveredDir(input), { recursive: true, force: true });
   removeOldState();
@@ -283,7 +293,11 @@ async function onSessionStart(input, project, scope) {
   const later = [...new Set([...ids].flatMap((id) => conditional.get(id) || []))];
   const heading = `[YoonDB shared memory | ${scope} | ${always.length} standing entries. These are the user's instructions for every agent and must be followed.]`;
   const footer = later.length ? `[More of the user's rules are added when that kind of work starts: ${later.join(", ")}.]` : "";
-  return [ids.size && heading, ids.size && pickEntries(text, (id) => !conditional.has(id)), footer, pending].filter(Boolean).join("\n");
+  const fitted = fitEntries(pickEntries(text, (id) => !conditional.has(id)), STANDING_LIMIT, (id) => RULE_ID.test(id));
+  const titlesOnly = fitted.shortened.length
+    ? `[${fitted.shortened.length} entries above are titles only. Before work that one of them covers, read it with the recall tool: query = its title, project = ${project}.]`
+    : "";
+  return [ids.size && heading, ids.size && fitted.text, titlesOnly, footer, pending].filter(Boolean).join("\n");
 }
 
 async function onPrompt(input, project, scope) {
@@ -330,13 +344,9 @@ async function runRecall(args) {
   const query = args[0] && !args[0].startsWith("--") ? args[0] : undefined;
   const project = flag(args, "--project") || projectFromCwd();
   await ensureServer();
-  const out = await compile({
-    profile: "agent",
-    format: "markdown",
-    project,
-    query,
-    actor_id: process.env.YOONDB_ACTOR_ID || "cli:recall",
-  });
+  const out = await compile(
+    withAllRules({ profile: "agent", format: "markdown", project, query, actor_id: process.env.YOONDB_ACTOR_ID || "cli:recall" }),
+  );
   console.log(out.markdown);
 }
 

@@ -91,3 +91,46 @@ export function pickEntries(markdown, keep) {
   }
   return out.join("\n");
 }
+
+/** 항목 한 개의 줄 묶음. 제목(#) 줄은 id가 없는 묶음이 된다. */
+function blocksOf(markdown) {
+  const blocks = [];
+  for (const line of markdown.split("\n")) {
+    const entry = line.match(/^(- \*\*\[([^\]]+)\].*?\*\*)/);
+    if (entry) blocks.push({ id: entry[2], title: entry[1], text: line });
+    else if (/^#/.test(line) || !blocks.length) blocks.push({ text: line });
+    else blocks.at(-1).text += `\n${line}`;
+  }
+  return blocks;
+}
+
+/** 글이 limit자를 넘으면 긴 항목부터 제목만 남긴다. isRule인 항목은 줄이지 않는다. */
+export function fitEntries(markdown, limit, isRule) {
+  const blocks = blocksOf(markdown);
+  const longestFirst = blocks.filter((b) => b.id && !isRule(b.id)).sort((a, b) => b.text.length - a.text.length);
+  let length = markdown.length;
+  const shortened = [];
+  for (const block of longestFirst) {
+    if (length <= limit) break;
+    length -= block.text.length - block.title.length;
+    block.text = block.title;
+    shortened.push(block.id);
+  }
+  return { text: blocks.map((b) => b.text).join("\n"), shortened };
+}
+
+/** git 워크트리의 `.git` 파일 내용에서 원래 프로젝트의 폴더 이름을 찾는다. 워크트리가 아니면 null. */
+export function mainProjectOf(gitFile) {
+  return gitFile.match(/^gitdir:.*?([^\\/]+)[\\/]\.git[\\/]worktrees[\\/]/)?.[1] ?? null;
+}
+
+/**
+ * 규칙이 모두 들어가는 컴파일 한도. 서버의 기본 한도(2,000토큰)에서는 규칙 대부분이 표시 없이 빠진다.
+ * 에이전트가 더 작은 값을 넘겨도 규칙이 빠지지 않도록 하한으로 쓴다.
+ */
+const ALL_RULES = { max_tokens: 100000, max_rules: 500, max_antipatterns: 500 };
+
+export function withAllRules(request) {
+  const raised = Object.entries(ALL_RULES).map(([name, least]) => [name, Math.max(Number(request[name]) || 0, least)]);
+  return { ...request, ...Object.fromEntries(raised) };
+}

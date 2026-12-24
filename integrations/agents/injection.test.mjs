@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { conditionsFor, isAutomated, pickEntries, relatedEntries } from "./injection.mjs";
+import { conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
 
 const hit = (id, project, title, lexical_score, extra = {}) => ({
   lexical_score,
@@ -76,4 +76,45 @@ test("entries can be picked out of compiled markdown", () => {
   const markdown = "## [MUST OBEY]\n- **[rule-a] A**: one\n  more\n- **[rule-b] B**: two\n\n## [AVOID]\n(none)";
   assert.equal(pickEntries(markdown, (id) => id !== "rule-a"), "## [MUST OBEY]\n- **[rule-b] B**: two\n");
   assert.equal(pickEntries(markdown, (id) => id === "rule-a"), "## [MUST OBEY]\n- **[rule-a] A**: one\n  more");
+});
+
+const STANDING_MARKDOWN = [
+  "## [MUST OBEY]",
+  "- **[rule-a] A**: " + "r".repeat(50),
+  "## [CONTEXT]",
+  "- **[decision-long] Long**: " + "x".repeat(200) + "\n  second line",
+  "- **[decision-short] Short**: " + "y".repeat(20),
+].join("\n");
+const isRule = (id) => id.startsWith("rule-");
+
+test("entries that fit are left as they are", () => {
+  assert.deepEqual(fitEntries(STANDING_MARKDOWN, 1000, isRule), { text: STANDING_MARKDOWN, shortened: [] });
+});
+
+test("the longest entry is cut to its title first", () => {
+  const { text, shortened } = fitEntries(STANDING_MARKDOWN, 250, isRule);
+  assert.deepEqual(shortened, ["decision-long"]);
+  assert.match(text, /^- \*\*\[decision-long\] Long\*\*$/m);
+  assert.doesNotMatch(text, /second line/);
+  assert.match(text, /y{20}/);
+});
+
+test("rules are never shortened, even when nothing else is left to cut", () => {
+  const { text, shortened } = fitEntries(STANDING_MARKDOWN, 10, isRule);
+  assert.deepEqual(shortened, ["decision-long", "decision-short"]);
+  assert.match(text, /r{50}/);
+});
+
+test("a git worktree belongs to the project it was made from", () => {
+  assert.equal(mainProjectOf("gitdir: D:/projects/yoondb/.git/worktrees/yoondb-feat\n"), "yoondb");
+  assert.equal(mainProjectOf("gitdir: D:\\projects\\BlueBird\\.git\\worktrees\\audit"), "BlueBird");
+  assert.equal(mainProjectOf("gitdir: ../.git/modules/lib"), null);
+});
+
+test("a request for less than all the rules is raised, the rest of it is kept", () => {
+  const request = withAllRules({ project: "app", max_tokens: 1500, max_rules: 900 });
+  assert.equal(request.project, "app");
+  assert.ok(request.max_tokens >= 100000);
+  assert.equal(request.max_rules, 900);
+  assert.ok(request.max_antipatterns >= 500);
 });
