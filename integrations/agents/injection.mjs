@@ -4,6 +4,7 @@ const GLOBAL_PROJECT = "*";
 const MIN_SEMANTIC = 0.5;
 const MIN_LEXICAL = 6.0;
 const MAX_RELATED = 5;
+const COMMON_SHARE = 0.15;
 
 const AUTOMATED =
   /^(<(task-notification|system-reminder|local-command-\w+|command-\w+)>|\[SYSTEM NOTIFICATION|\[Request interrupted|This session is being continued)/;
@@ -13,16 +14,25 @@ export const isAutomated = (prompt) => AUTOMATED.test(prompt.trimStart());
 
 const wordsOf = (text) => text.toLowerCase().match(/[a-z0-9]{2,}|[가-힣]{2,}/g) || [];
 
-/**
- * 질문이 항목을 가리키는가. 제목, id, 태그의 단어 하나 또는 본문의 영어 단어 둘이 질문에 있으면 그렇다고 본다.
- * 한글은 조사가 붙으므로 앞 두 글자가 같으면 같은 단어로 본다.
- */
-function namesEntry(promptWords, node) {
-  const names = wordsOf([node.title, node.id, ...(node.tags || [])].join(" "));
-  const named = promptWords.some((word) =>
-    names.some((name) => (/[가-힣]/.test(word) ? name.slice(0, 2) === word.slice(0, 2) : name === word)),
-  );
-  if (named) return true;
+/** 한글은 조사가 붙으므로 앞 두 글자가 같으면 같은 단어로 본다. */
+const stemsOf = (text) => new Set(wordsOf(text).map((word) => (/[가-힣]/.test(word) ? word.slice(0, 2) : word)));
+
+const nameOf = (node) => [node.title, node.id, ...(node.tags || [])].join(" ");
+
+/** 전체 항목 중 share보다 많은 곳에 나오는 단어. "에이전트"처럼 흔한 말은 어느 항목도 가리키지 않는다. */
+export function commonWords(nodes, share = COMMON_SHARE) {
+  const counts = new Map();
+  for (const node of nodes) {
+    for (const stem of stemsOf(`${nameOf(node)} ${node.content}`)) counts.set(stem, (counts.get(stem) || 0) + 1);
+  }
+  return new Set([...counts].filter(([, count]) => count > nodes.length * share).map(([stem]) => stem));
+}
+
+/** 질문이 항목을 가리키는가. 제목, id, 태그의 흔하지 않은 단어 하나 또는 본문의 영어 단어 둘이 질문에 있으면 그렇다고 본다. */
+function namesEntry(prompt, node, common) {
+  const names = stemsOf(nameOf(node));
+  if ([...stemsOf(prompt)].some((stem) => names.has(stem) && !common.has(stem))) return true;
+  const promptWords = wordsOf(prompt);
   const content = new Set(wordsOf(node.content));
   return new Set(promptWords.filter((word) => /^[a-z]{4,}$/.test(word) && content.has(word))).size >= 2;
 }
@@ -31,13 +41,12 @@ function namesEntry(promptWords, node) {
  * 질문과 관련된 항목만 남긴다. 단어 점수는 질문이 길수록 커져서 그것만으로는 거를 수 없다.
  * 공용 항목은 모든 프로젝트의 모든 질문과 비교되므로, 질문이 그 항목의 이름을 언급할 때만 넣는다.
  */
-export function relatedEntries(prompt, hits) {
-  const promptWords = wordsOf(prompt);
+export function relatedEntries(prompt, hits, common = new Set()) {
   return hits
     .filter(({ node, lexical_score, semantic_score }) => {
       if (semantic_score != null) return semantic_score >= MIN_SEMANTIC;
       if ((lexical_score || 0) < MIN_LEXICAL) return false;
-      return node.project !== GLOBAL_PROJECT || namesEntry(promptWords, node);
+      return node.project !== GLOBAL_PROJECT || namesEntry(prompt, node, common);
     })
     .slice(0, MAX_RELATED);
 }

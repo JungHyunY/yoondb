@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
+import { commonWords, conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
 
 const hit = (id, project, title, lexical_score, extra = {}) => ({
   lexical_score,
@@ -42,6 +42,20 @@ test("an entry of the current project needs only the score", () => {
   const own = hit("decision-app-camera", "app", "카메라 장면", 6.5);
   const weak = hit("decision-app-sound", "app", "효과음", 5.9);
   assert.deepEqual(ids(relatedEntries("리플레이 재생은?", [own, weak])), ["decision-app-camera"]);
+});
+
+test("a word that many entries use does not name a shared entry", () => {
+  const nodes = ["에이전트 메모리", "에이전트가 쓰는 규칙", "맥북 모델", "포트"].map((title, i) => ({ id: `fact-${i}`, title, tags: [], content: "" }));
+  const common = commonWords(nodes, 0.3);
+  const memory = hit("fact-memory", "*", "공용 에이전트 메모리", 14);
+  const mac = hit("fact-mac", "*", "맥북 에이전트", 14);
+  assert.deepEqual(ids(relatedEntries("에이전트가 왜 그래?", [memory, mac], common)), []);
+  assert.deepEqual(ids(relatedEntries("맥북에 에이전트 깔아줘", [memory, mac], common)), ["fact-mac"]);
+});
+
+test("a common word still finds an entry of the current project", () => {
+  const own = hit("decision-app-agent", "app", "에이전트 역할", 9);
+  assert.deepEqual(ids(relatedEntries("에이전트가 왜 그래?", [own], new Set(["에이"]))), ["decision-app-agent"]);
 });
 
 test("a meaning score, when there is one, decides alone", () => {

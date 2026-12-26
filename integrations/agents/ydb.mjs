@@ -14,7 +14,7 @@ import { createInterface } from "node:readline";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONDITION_TAG, conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
+import { commonWords, CONDITION_TAG, conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
 
 const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.YOONDB_ROOT || path.resolve(TOOLS_DIR, "..");
@@ -197,22 +197,25 @@ async function mcpCall(tool, args, clientName) {
 const RECALL_TYPES = ["fact", "decision", "exemplar", "note", "artifact"];
 
 /** recall 도구와 같은 검색이다. 도구는 항상 가까운 순으로 돌려주므로, 관련 없는 항목을 거르려면 점수가 필요하다. */
-async function recallForPrompt(project, prompt) {
-  const hits = JSON.parse(
-    await mcpCall(
-      "ydb_query_hybrid",
-      {
-        lexical: prompt,
-        semantic_text: prompt,
-        fusion: { score_sum: { lexical_weight: 0.1 } },
-        // 종류 필터는 서버에 넘기지 않는다. 넘기면 단어 점수의 기준 문서 집합이 작아진다.
-        filter: { projects: [...new Set([GLOBAL_PROJECT, project])], statuses: ["active"] },
-        limit: 30,
-      },
-      "hook:claude-code",
-    ),
+async function recallForPrompt(input, project, prompt) {
+  const search = mcpCall(
+    "ydb_query_hybrid",
+    {
+      lexical: prompt,
+      semantic_text: prompt,
+      fusion: { score_sum: { lexical_weight: 0.1 } },
+      // 종류 필터는 서버에 넘기지 않는다. 넘기면 단어 점수의 기준 문서 집합이 작아진다.
+      filter: { projects: [...new Set([GLOBAL_PROJECT, project])], statuses: ["active"] },
+      limit: 30,
+    },
+    "hook:claude-code",
   );
-  return relatedEntries(prompt, hits.filter((h) => RECALL_TYPES.includes(h.node.node_type)))
+  const [nodes, found] = await Promise.all([activeNodes(), search]);
+  const hits = JSON.parse(found).filter((h) => RECALL_TYPES.includes(h.node.node_type));
+  const related = relatedEntries(prompt, hits, commonWords(nodes));
+  const fresh = new Set(claimOnce(input, related.map((h) => entryKey(h.node.id))));
+  return related
+    .filter((h) => fresh.has(entryKey(h.node.id)))
     .map((h) => `- **[${h.node.id}] ${h.node.title}** (${h.node.node_type}, ${h.node.project}): ${h.node.content}`);
 }
 
@@ -221,17 +224,19 @@ const STANDING = withAllRules({ profile: "agent", format: "markdown" });
 const compileStanding = (project) =>
   compileScoped(project, { ...STANDING, max_context: 0 }, { ...STANDING, max_context: 100 });
 
+const activeNodes = async () => (await http("GET", "/v1/nodes?status=active&limit=500")).json ?? [];
+
 /** 조건부 규칙의 id와 그 조건들. */
 async function conditionalEntries() {
-  const { json } = await http("GET", "/v1/nodes?status=active&limit=500");
+  const nodes = await activeNodes();
   return new Map(
-    (json ?? [])
+    nodes
       .map((n) => [n.id, (n.tags || []).filter((t) => t.startsWith(CONDITION_TAG)).map((t) => t.slice(CONDITION_TAG.length))])
       .filter(([, conditions]) => conditions.length),
   );
 }
 
-/** 이 세션에 이미 넣은 조건을 파일로 기억한다. 도구 훅은 동시에 여러 개가 돌므로 파일 생성으로 하나만 통과시킨다. */
+/** 이 세션에 이미 넣은 것(조건, 항목)을 파일로 기억한다. 도구 훅은 동시에 여러 개가 돌므로 파일 생성으로 하나만 통과시킨다. */
 const STATE_DIR = path.join(os.tmpdir(), "yoondb-hook");
 const STATE_KEEP_MS = 30 * 24 * 3600 * 1000;
 const deliveredDir = (input) => path.join(STATE_DIR, String(input.session_id).replace(/[^\w-]/g, "_"));
@@ -244,11 +249,13 @@ function removeOldState() {
   }
 }
 
-function claimConditions(input, conditions) {
-  if (!conditions.length) return [];
+const entryKey = (id) => `entry-${id.replace(/[^\w-]/g, "_")}`;
+
+function claimOnce(input, names) {
+  if (!names.length) return [];
   const dir = deliveredDir(input);
   fs.mkdirSync(dir, { recursive: true });
-  return conditions.filter((name) => {
+  return names.filter((name) => {
     try {
       fs.closeSync(fs.openSync(path.join(dir, name), "wx"));
       return true;
@@ -261,7 +268,7 @@ function claimConditions(input, conditions) {
 /** 지금 시작한 작업에 해당하는 규칙. 한 세션에 한 번만 넣는다. */
 async function rulesForWork(input, project) {
   if (input.agent_id) return ""; // 하위 에이전트가 가져가면 본 대화에는 들어오지 않는다
-  const claimed = claimConditions(input, conditionsFor(input));
+  const claimed = claimOnce(input, conditionsFor(input));
   if (!claimed.length) return "";
   try {
     await ensureServer();
@@ -294,6 +301,8 @@ async function onSessionStart(input, project, scope) {
   const heading = `[YoonDB shared memory | ${scope} | ${always.length} standing entries. These are the user's instructions for every agent and must be followed.]`;
   const footer = later.length ? `[More of the user's rules are added when that kind of work starts: ${later.join(", ")}.]` : "";
   const fitted = fitEntries(pickEntries(text, (id) => !conditional.has(id)), STANDING_LIMIT, (id) => RULE_ID.test(id));
+  // 본문까지 넣은 항목은 이 세션의 질문마다 다시 넣지 않는다.
+  claimOnce(input, [...ids].filter((id) => !fitted.shortened.includes(id)).map(entryKey));
   const titlesOnly = fitted.shortened.length
     ? `[${fitted.shortened.length} entries above are titles only. Before work that one of them covers, read it with the recall tool: query = its title, project = ${project}.]`
     : "";
@@ -304,7 +313,7 @@ async function onPrompt(input, project, scope) {
   const prompt = String(input.prompt || "").trim();
   if (!prompt || prompt.startsWith("/") || isAutomated(prompt)) return "";
   await ensureServer();
-  const [related, rules] = await Promise.all([recallForPrompt(project, prompt.slice(0, 500)), rulesForWork(input, project)]);
+  const [related, rules] = await Promise.all([recallForPrompt(input, project, prompt.slice(0, 500)), rulesForWork(input, project)]);
   return [
     related.length && `[YoonDB shared memory | ${scope} | entries related to this prompt]\n${related.join("\n")}`,
     rules && `${WORK_HEADING}\n${rules}`,
