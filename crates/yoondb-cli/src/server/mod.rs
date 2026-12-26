@@ -7,7 +7,6 @@ mod embedding;
 mod lock;
 mod mcp_http;
 mod nodes;
-mod pin;
 mod proposals;
 mod query;
 mod security;
@@ -43,7 +42,6 @@ use self::commit::{handle_commit, handle_compact};
 use self::compile::{handle_audit, handle_compile};
 use self::mcp_http::{handle_mcp, handle_mcp_delete};
 use self::nodes::{handle_archive_node, handle_nodes, handle_restore_node, handle_update_node};
-use self::pin::{UserPin, handle_set_pin, handle_unlock};
 use self::proposals::{handle_approve, handle_list_proposals, handle_reject};
 use self::query::{handle_query, handle_stats};
 use self::security::{bearer_auth_middleware};
@@ -91,7 +89,6 @@ pub struct AppState {
     pub no_ui: bool,
     /// 사람이 아닌 작성자의 쓰기를 승인 전까지 제안으로 보관한다.
     pub require_approval: bool,
-    pub pin: Arc<UserPin>,
     pub embedder: Option<EmbedderSpec>,
     pub embed: Arc<EmbedState>,
     pub mcp_sessions: Arc<RwLock<HashMap<String, McpSessionEntry>>>,
@@ -120,7 +117,6 @@ impl AppState {
             allow_anonymous_writes: cfg.allow_anonymous_writes,
             no_ui: cfg.no_ui,
             require_approval: cfg.require_approval,
-            pin: Arc::new(UserPin::load(&cfg.db_path)?),
             embedder: cfg.embedder.clone(),
             embed: Arc::new(EmbedState::default()),
             mcp_sessions: Arc::new(RwLock::new(HashMap::new())),
@@ -143,8 +139,6 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/proposals", get(handle_list_proposals))
         .route("/v1/proposals/approve", post(handle_approve))
         .route("/v1/proposals/reject", post(handle_reject))
-        .route("/v1/pin", post(handle_set_pin))
-        .route("/v1/pin/unlock", post(handle_unlock))
         .route("/v1/audit", get(handle_audit))
         .route("/mcp", post(handle_mcp).delete(handle_mcp_delete))
         .route_layer(middleware::from_fn_with_state(
@@ -256,7 +250,6 @@ async fn handle_health(State(state): State<AppState>) -> Json<Value> {
         "auth_required": state.api_key.is_some(),
         "ui_enabled": !state.no_ui,
         "require_approval": state.require_approval,
-        "pin_set": state.pin.is_set(),
         "embed_model": state.embedder.as_ref().map(EmbedderSpec::model),
     }))
 }

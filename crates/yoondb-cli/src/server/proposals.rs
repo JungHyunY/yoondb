@@ -1,6 +1,7 @@
 //! 쓰기 승인: 사람이 아닌 작성자의 쓰기를 제안으로 저장하고, 사람이 승인하거나 거절한다.
 //!
-//! `actor_type`은 호출자가 스스로 밝히는 값이므로, 사용자라고 밝힌 요청은 `pin` 모듈이 따로 확인한다.
+//! `actor_type`은 호출자가 스스로 밝히는 값이다. 이 게이트는 에이전트의 실수와 습관적 쓰기를 막는 장치이며,
+//! 같은 PC에서 신원을 속이는 프로그램을 막는 보안 경계는 아니다.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -34,7 +35,6 @@ use super::AppState;
 use super::actor::resolve_actor_context;
 use super::commit::{default_branch, now_ms};
 use super::nodes::node_to_api_json;
-use super::pin::unconfirmed_user;
 
 /// MCP로 들어온 쓰기는 작성자를 뭐라고 밝히든 에이전트의 쓰기다.
 pub(super) fn needs_approval(state: &AppState, actor: &ActorContext) -> bool {
@@ -190,9 +190,6 @@ async fn review(state: AppState, headers: HeaderMap, req: ReviewRequest, approve
         true,
         state.allow_anonymous_writes,
     );
-    if let Some(denied) = actor.as_ref().ok().and_then(|a| unconfirmed_user(&state, &headers, a)) {
-        return denied;
-    }
     let (actor, outcome) = match actor {
         Ok(actor) => {
             let outcome = if actor.actor_type == ActorType::User {

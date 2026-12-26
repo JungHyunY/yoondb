@@ -33,7 +33,6 @@ use yoondb_core::stamp_restore_metadata;
 
 use super::actor::{header_str, resolve_actor_context};
 use super::commit::{default_branch, now_ms};
-use super::pin::unconfirmed_user;
 use super::proposals::direct_change_error;
 use super::{AppState};
 
@@ -286,9 +285,6 @@ pub(super) async fn handle_update_node(
         }
     };
 
-    if let Some(denied) = unconfirmed_user(&state, &headers, &actor) {
-        return denied;
-    }
     if let Some((code, err_msg)) = direct_change_error(&state, &actor, &id) {
         return (code, Json(json!({ "error": err_msg }))).into_response();
     }
@@ -483,9 +479,6 @@ async fn handle_status_transition(
         }
     };
 
-    if let Some(denied) = unconfirmed_user(&state, &headers, &actor) {
-        return denied;
-    }
     if let Some((code, err_msg)) = direct_change_error(&state, &actor, &id) {
         return (code, Json(json!({ "error": err_msg }))).into_response();
     }
