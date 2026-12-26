@@ -97,6 +97,7 @@ pub(super) fn node_to_api_json(node: &Node) -> Value {
 
     json!({
         "id": node.id,
+        "project": node.project,
         "kind": kind_str,
         "status": status_str,
         "title": node.title,

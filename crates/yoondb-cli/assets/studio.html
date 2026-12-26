@@ -407,6 +407,10 @@
   .toast.err { background: var(--err-fg); }
   .query-bar { display: flex; gap: 8px; align-items: center; }
   .proposal-cell { min-width: 200px; }
+  .title-cell { min-width: 240px; max-width: 440px; font-weight: 500; }
+  .title-cell .row-note { font-weight: 400; }
+  details > summary { cursor: pointer; }
+  td.nowrap, td.nowrap .toolbar { white-space: nowrap; flex-wrap: nowrap; }
   .truncate-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
@@ -423,11 +427,12 @@
 
       <nav class="tabs" role="tablist">
         <button type="button" class="tab-btn active" data-tab="explorer" data-i18n="tabExplorer">Data Explorer</button>
-        <button type="button" class="tab-btn" data-tab="query" data-i18n="tabQuery">Query &amp; Explain</button>
-        <button type="button" class="tab-btn" data-tab="schema" data-i18n="tabSchema">Schema &amp; Audit</button>
+        <button type="button" class="tab-btn" data-tab="activity" data-i18n="tabActivity">Activity</button>
+        <button type="button" class="tab-btn" data-tab="query" data-i18n="tabQuery">Developer tools</button>
       </nav>
 
       <div class="header-controls">
+        <button type="button" class="btn btn-sm" id="pendingBtn"></button>
         <label class="field-inline">
           <span data-i18n="actorLabel">Actor ID</span>
           <input type="text" class="input input-compact" id="actorInput" placeholder="user:web-ui">
@@ -459,13 +464,16 @@
               <button type="button" class="chip" data-status="all" data-i18n="statusAll">All</button>
             </div>
             <div class="toolbar" id="filterChips">
-              <button type="button" class="chip active" data-filter="">All</button>
-              <button type="button" class="chip chip-mono" data-filter="constraint">R:</button>
-              <button type="button" class="chip chip-mono" data-filter="antipattern">X:</button>
-              <button type="button" class="chip chip-mono" data-filter="exemplar">E:</button>
-              <button type="button" class="chip chip-mono" data-filter="fact">C:</button>
+              <button type="button" class="chip active" data-filter="" data-i18n="kindAll">All kinds</button>
+              <button type="button" class="chip" data-filter="constraint" data-i18n="kind_constraint">Rule to follow</button>
+              <button type="button" class="chip" data-filter="antipattern" data-i18n="kind_antipattern">Prohibited</button>
+              <button type="button" class="chip" data-filter="decision" data-i18n="kind_decision">Decision</button>
+              <button type="button" class="chip" data-filter="fact" data-i18n="kind_fact">Fact</button>
+              <button type="button" class="chip" data-filter="exemplar" data-i18n="kind_exemplar">Example</button>
             </div>
+            <select class="select" id="projectFilter" hidden style="width: auto; padding: 4px 8px;"></select>
             <input type="text" class="input input-compact" id="cardSearch" placeholder="Search...">
+            <span class="panel-subtitle" id="rowCount"></span>
           </div>
 
           <div class="toolbar">
@@ -507,6 +515,11 @@
             <div>
               <label class="label" for="cardSummary" data-i18n="summaryLabel">Short summary (optional)</label>
               <input type="text" class="input" id="cardSummary">
+            </div>
+            <div>
+              <label class="label" for="cardProject" data-i18n="projectLabel">Project (* = every project)</label>
+              <input type="text" class="input" id="cardProject" value="*" list="projectList">
+              <datalist id="projectList"></datalist>
             </div>
             <div class="form-row">
               <div>
@@ -672,10 +685,29 @@
           </div>
         </div>
       </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title" data-i18n="schemaRefTitle">Node Schema Reference</h2>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Key</th>
+                <th>Alias / Type</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody id="schemaBody"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
 
-    <!-- TAB 3: Schema & Audit -->
-    <div class="tab-pane" id="pane-schema">
+    <!-- TAB 3: Activity -->
+    <div class="tab-pane" id="pane-activity">
       <section class="panel">
         <div class="panel-header">
           <div>
@@ -696,25 +728,6 @@
               <div class="toolbar" id="topActorBadges"></div>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-header">
-          <h2 class="panel-title" data-i18n="schemaRefTitle">Node Schema Reference</h2>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Category</th>
-                <th>Key</th>
-                <th>Alias / Type</th>
-                <th>Description</th>
-              </tr>
-            </thead>
-            <tbody id="schemaBody"></tbody>
-          </table>
         </div>
       </section>
 
@@ -772,9 +785,9 @@
 
   const I18N = {
     en: {
-      tabExplorer: "Data Explorer",
-      tabQuery: "Query & Explain",
-      tabSchema: "Schema & Audit",
+      tabExplorer: "Memory",
+      tabQuery: "Developer tools",
+      tabActivity: "Activity",
       actorLabel: "Actor ID",
       authPrompt: "API key required for this server.",
       authHint: "Stored in sessionStorage only.",
@@ -782,6 +795,24 @@
       statusActive: "Active",
       statusArchived: "Archived",
       statusAll: "All",
+      kindAll: "All kinds",
+      pendingBtn: "Pending review: {n}",
+      pendingNone: "Nothing to review",
+      projectAll: "All projects",
+      projectGlobal: "Shared (*)",
+      projectLabel: "Project (* = every project)",
+      rowCount: "{n} entries",
+      col_project: "Project",
+      col_kind: "Kind",
+      col_title: "Title",
+      col_priority: "Priority",
+      col_status: "Status",
+      col_actor_id: "Written by",
+      col_committed_at: "Updated",
+      linCreated: "Created",
+      linUpdated: "Last updated",
+      linArchived: "Archived",
+      rawJson: "Raw JSON",
       userSaid: "Your own words",
       agentAdded: "Added by the agent",
       notUserSaid: "You did not say this. The agent suggests it.",
@@ -835,8 +866,8 @@
       prioHigh: "High (1)",
       prioCritical: "Critical (2)",
       autoIdHint: "Card ID is generated automatically.",
-      inspectorTitle: "Row Inspector",
-      inspectorEmpty: "Select a row or card to inspect lineage and raw JSON.",
+      inspectorTitle: "Details",
+      inspectorEmpty: "Select an entry to read it in full.",
       copyJson: "Copy JSON",
       queryConsoleTitle: "Structured Query Console",
       queryConsoleSub: "Filter rules deterministically with DSL operators (Ctrl/Cmd+Enter to run).",
@@ -881,9 +912,9 @@
       copyPrefix: "Follow these rules strictly:\n\n"
     },
     ko: {
-      tabExplorer: "데이터 탐색기",
-      tabQuery: "쿼리 & 실행 계획",
-      tabSchema: "스키마 & 감사 로그",
+      tabExplorer: "규칙·기억",
+      tabQuery: "개발 도구",
+      tabActivity: "활동 기록",
       actorLabel: "작성자 ID",
       authPrompt: "이 서버는 API 키가 필요합니다.",
       authHint: "sessionStorage에만 임시 저장됩니다.",
@@ -891,6 +922,24 @@
       statusActive: "활성",
       statusArchived: "비활성",
       statusAll: "전체",
+      kindAll: "모든 종류",
+      pendingBtn: "승인 대기 {n}건",
+      pendingNone: "승인 대기 없음",
+      projectAll: "모든 프로젝트",
+      projectGlobal: "공통 (*)",
+      projectLabel: "프로젝트 (* = 모든 프로젝트)",
+      rowCount: "{n}건",
+      col_project: "프로젝트",
+      col_kind: "종류",
+      col_title: "제목",
+      col_priority: "우선순위",
+      col_status: "상태",
+      col_actor_id: "작성자",
+      col_committed_at: "수정일",
+      linCreated: "작성",
+      linUpdated: "마지막 수정",
+      linArchived: "비활성화",
+      rawJson: "원본 JSON",
       userSaid: "하신 말씀 그대로",
       agentAdded: "에이전트가 덧붙임",
       notUserSaid: "하신 말씀이 아닙니다. 에이전트가 제안한 내용입니다.",
@@ -944,8 +993,8 @@
       prioHigh: "높음 (1)",
       prioCritical: "긴급 (2)",
       autoIdHint: "카드 ID는 자동으로 생성됩니다.",
-      inspectorTitle: "행 상세 (Inspector)",
-      inspectorEmpty: "행이나 카드를 클릭하면 이력과 Raw JSON이 표시됩니다.",
+      inspectorTitle: "상세",
+      inspectorEmpty: "항목을 고르면 전체 내용과 이력이 표시됩니다.",
       copyJson: "JSON 복사",
       queryConsoleTitle: "구조화 쿼리 콘솔",
       queryConsoleSub: "DSL 연산자로 규칙을 결정론적으로 조회합니다 (Ctrl/Cmd+Enter 실행).",
@@ -1001,11 +1050,14 @@
   };
 
   const state = {
-    lang: localStorage.getItem("yoondb_lang") === "ko" ? "ko" : "en",
+    lang: localStorage.getItem("yoondb_lang") || (navigator.language.startsWith("ko") ? "ko" : "en"),
     activeTab: "explorer",
     viewMode: localStorage.getItem("yoondb_view") === "cards" ? "cards" : "table",
     filterStatus: "active",
     filterKind: "",
+    filterProject: "",
+    fetchedRows: [],
+    pending: 0,
     selectedKind: "constraint",
     editingId: null,
     selectedRow: null,
@@ -1097,6 +1149,14 @@
     return isNaN(d.getTime()) ? iso : d.toLocaleString();
   }
 
+  /** 목록용 짧은 현지 시각: YYYY-MM-DD HH:MM */
+  function fmtShortTime(iso) {
+    const d = new Date(iso || NaN);
+    if (isNaN(d.getTime())) return iso || "-";
+    const pad = (v) => String(v).padStart(2, "0");
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
   function applyLang() {
     document.documentElement.lang = state.lang;
     document.querySelectorAll("[data-i18n]").forEach((el) => {
@@ -1106,6 +1166,7 @@
       $("saveCardBtn").textContent = t("saveChanges");
       $("editBannerText").textContent = t("editingPrefix") + state.editingId;
     }
+    renderPending();
     renderInspector();
   }
 
@@ -1116,7 +1177,8 @@
     if (tab === "query") {
       runStructuredQuery();
       runCompileExplain();
-    } else if (tab === "schema") {
+      loadStats();
+    } else if (tab === "activity") {
       loadStats();
       loadAudit();
     } else {
@@ -1174,6 +1236,8 @@
     $("cardSummary").value = node.compact_text || "";
     $("cardTags").value = Array.isArray(node.tags) ? node.tags.join(", ") : "";
     $("cardPriority").value = String(node.priority || 0);
+    $("cardProject").value = node.project || "";
+    $("cardProject").disabled = true;
     $("editBannerText").textContent = t("editingPrefix") + node.id;
     $("editBanner").classList.add("show");
     $("saveCardBtn").textContent = t("saveChanges");
@@ -1187,6 +1251,8 @@
     $("cardSummary").value = "";
     $("cardTags").value = "";
     $("cardPriority").value = "0";
+    $("cardProject").value = "*";
+    $("cardProject").disabled = false;
     $("editBanner").classList.remove("show");
     $("saveCardBtn").textContent = t("saveCard");
     closeFormDrawer();
@@ -1282,6 +1348,13 @@
     top.appendChild(makeEl("span", "badge " + statusBadge(row.status), row.status));
     top.appendChild(makeEl("span", "badge badge-default mono", row.id));
     host.appendChild(top);
+    if (row.title) host.appendChild(makeEl("div", "panel-title", row.title));
+    const facts = [
+      row.project === "*" ? t("projectGlobal") : row.project,
+      row.status !== "proposed" ? t("col_priority") + " " + (row.priority || 0) : "",
+      Array.isArray(row.tags) && row.tags.length ? "#" + row.tags.join(" #") : ""
+    ].filter(Boolean);
+    if (facts.length) host.appendChild(makeEl("div", "panel-subtitle", facts.join(" · ")));
 
     const origin = originOf(row);
     if (origin.said) host.appendChild(makeOrigin("userSaid", origin.said));
@@ -1306,13 +1379,15 @@
       item.appendChild(makeEl("span", "mono", (actor || "-") + " · " + fmtTime(ts)));
       lineage.appendChild(item);
     };
-    addLin("Created", row.created_by || row.actor_id, row.created_at || row.committed_at);
-    addLin("Last updated", row.actor_id, row.committed_at);
-    if (row.status === "archived") addLin("Archived", row.archived_by, row.archived_at);
+    addLin(t("linCreated"), row.created_by || row.actor_id, row.created_at || row.committed_at);
+    addLin(t("linUpdated"), row.actor_id, row.committed_at);
+    if (row.status === "archived") addLin(t("linArchived"), row.archived_by, row.archived_at);
     host.appendChild(lineage);
 
-    const pre = makeEl("pre", "code-box", JSON.stringify(row, null, 2));
-    host.appendChild(pre);
+    const raw = makeEl("details");
+    raw.appendChild(makeEl("summary", "panel-subtitle", t("rawJson")));
+    raw.appendChild(makeEl("pre", "code-box", JSON.stringify(row, null, 2)));
+    host.appendChild(raw);
   }
 
   function renderExplorer() {
@@ -1360,20 +1435,12 @@
     const table = makeEl("table", "data-table");
     const thead = makeEl("thead");
     const htr = makeEl("tr");
-    const cols = [
-      { key: "id", label: "ID", sortable: true },
-      { key: "kind", label: "Type", sortable: true },
-      { key: "title", label: "Title / Compact", sortable: false },
-      { key: "tags", label: "Tags", sortable: false },
-      { key: "priority", label: "Prio", sortable: true },
-      { key: "status", label: "Status", sortable: true },
-      { key: "actor_id", label: "Actor", sortable: true },
-      { key: "committed_at", label: "Updated", sortable: true },
-      { key: "actions", label: "Actions", sortable: false }
-    ];
-    // 승인 대기에서는 모든 행이 같거나 비어 있는 열을 빼서 승인 버튼이 화면 안에 들어오게 한다.
+    // 감독자가 읽는 순서: 어느 프로젝트의, 어떤 종류의, 무슨 규칙인가. 모든 행이 같은 값인 열은 뺀다.
     const proposals = state.filterStatus === "proposed";
-    cols.filter((c) => !proposals || !["tags", "priority", "status"].includes(c.key)).forEach((c) => {
+    const cols = ["project", "kind", "title", "priority", "status", "actor_id", "committed_at", "actions"]
+      .filter((key) => (key !== "priority" || !proposals) && (key !== "status" || state.filterStatus === "all"))
+      .map((key) => ({ key, label: key === "actions" ? "" : t("col_" + key), sortable: key !== "actions" }));
+    cols.forEach((c) => {
       const arrow = state.sortCol === c.key ? (state.sortDir === "asc" ? " ▲" : " ▼") : "";
       const th = makeEl("th", c.sortable ? "sortable" : "", c.label + arrow);
       if (c.sortable) {
@@ -1394,13 +1461,14 @@
       const tr = makeEl("tr", "clickable" + (n.status === "archived" ? " archived" : "") + (isSel ? " selected" : ""));
       tr.addEventListener("click", () => { state.selectedRow = n; renderExplorer(); renderInspector(); });
 
-      tr.appendChild(makeEl("td", "mono", proposals ? n.target_id : n.id));
+      tr.appendChild(makeEl("td", "", n.project === "*" ? t("projectGlobal") : (n.project || "-")));
       const tdType = makeEl("td");
       tdType.appendChild(makeKindBadge(n.kind, true));
       tr.appendChild(tdType);
 
-      const tdText = makeEl("td", proposals ? "proposal-cell" : "truncate-cell", n.compact_text || n.title || n.content || "");
+      const tdText = makeEl("td", "title-cell", n.title || n.compact_text || n.content || "");
       tdText.title = n.content || "";
+      tdText.appendChild(makeEl("div", "row-note mono", proposals ? n.target_id : n.id));
       if (proposals) {
         const { said } = originOf(n);
         if (said) tdText.appendChild(makeEl("div", "row-note", "“" + said + "”"));
@@ -1408,19 +1476,17 @@
       }
       tr.appendChild(tdText);
 
-      if (!proposals) {
-        tr.appendChild(makeEl("td", "mono", Array.isArray(n.tags) && n.tags.length ? n.tags.join(", ") : "-"));
-        tr.appendChild(makeEl("td", "mono", String(n.priority || 0)));
-
+      if (!proposals) tr.appendChild(makeEl("td", "mono", String(n.priority || 0)));
+      if (state.filterStatus === "all") {
         const tdSt = makeEl("td");
         tdSt.appendChild(makeEl("span", "badge " + statusBadge(n.status), n.status));
         tr.appendChild(tdSt);
       }
 
-      tr.appendChild(makeEl("td", "mono", n.actor_id || "-"));
-      tr.appendChild(makeEl("td", "mono", n.committed_at ? n.committed_at.slice(0, 19).replace("T", " ") : "-"));
+      tr.appendChild(makeEl("td", "mono nowrap", n.actor_id || "-"));
+      tr.appendChild(makeEl("td", "mono nowrap", fmtShortTime(n.committed_at)));
 
-      const tdAct = makeEl("td");
+      const tdAct = makeEl("td", "nowrap");
       tdAct.appendChild(makeActionButtons(n));
       tr.appendChild(tdAct);
 
@@ -1431,9 +1497,52 @@
     host.appendChild(wrap);
   }
 
+  /** 받은 행에서 프로젝트 선택지를 만들고, 고른 프로젝트의 행만 화면 목록에 남긴다. */
+  function applyProjectFilter() {
+    const projects = [...new Set(state.fetchedRows.map((n) => n.project).filter(Boolean))].sort();
+    if (!projects.includes(state.filterProject)) state.filterProject = "";
+    const label = (p) => (p === "" ? t("projectAll") : (p === "*" ? t("projectGlobal") : p));
+    const sel = $("projectFilter");
+    clearEl(sel);
+    clearEl($("projectList"));
+    [""].concat(projects).forEach((p) => {
+      const opt = makeEl("option", "", label(p));
+      opt.value = p;
+      sel.appendChild(opt);
+      if (p) $("projectList").appendChild(opt.cloneNode(true));
+    });
+    sel.value = state.filterProject;
+    sel.hidden = projects.length < 2;
+    state.explorerRows = state.fetchedRows.filter((n) => !state.filterProject || n.project === state.filterProject);
+    if (state.selectedRow) state.selectedRow = state.explorerRows.find((r) => r.id === state.selectedRow.id) || null;
+    $("rowCount").textContent = t("rowCount").replace("{n}", state.explorerRows.length);
+  }
+
+  function showStatus(status) {
+    state.filterStatus = status;
+    document.querySelectorAll("#statusChips .chip").forEach((c) => c.classList.toggle("active", c.getAttribute("data-status") === status));
+    clearArchiveConfirm();
+  }
+
+  function renderPending() {
+    const btn = $("pendingBtn");
+    btn.textContent = state.pending ? t("pendingBtn").replace("{n}", state.pending) : t("pendingNone");
+    btn.classList.toggle("btn-primary", state.pending > 0);
+    document.title = (state.pending ? "(" + state.pending + ") " : "") + "YoonDB Studio";
+  }
+
+  /** 승인 대기 건수를 머리말 버튼과 탭 제목에 보인다. 실패하면 이전 값을 둔다. */
+  async function refreshPending() {
+    try {
+      const s = await apiFetch("/v1/stats", { headers: makeHeaders(false) });
+      state.pending = s.proposed_nodes || 0;
+      renderPending();
+    } catch (_) {}
+  }
+
   async function loadExplorer() {
     const params = new URLSearchParams();
-    params.set("limit", "200");
+    params.set("limit", "1000");
     params.set("status", state.filterStatus);
     if (state.filterKind) params.set("kind", state.filterKind);
     const q = $("cardSearch").value.trim();
@@ -1445,10 +1554,8 @@
         nodes = nodes.filter((n) => (!state.filterKind || n.kind === state.filterKind)
           && (!needle || (n.title + " " + n.content).toLowerCase().includes(needle)));
       }
-      state.explorerRows = nodes;
-      if (state.selectedRow) {
-        state.selectedRow = nodes.find((r) => r.id === state.selectedRow.id) || null;
-      }
+      state.fetchedRows = nodes;
+      applyProjectFilter();
       renderExplorer();
       renderInspector();
     } catch (e) {
@@ -1483,7 +1590,7 @@
           body: JSON.stringify({
             branch: "main",
             message: "studio commit",
-            upsert_nodes: [{ id: autoCardId(kind), node_type: kind, project: "default", title, content, tags, metadata }]
+            upsert_nodes: [{ id: autoCardId(kind), node_type: kind, project: $("cardProject").value.trim() || "*", title, content, tags, metadata }]
           })
         });
         exitEditMode();
@@ -1512,6 +1619,7 @@
       });
       showToast(t(action === "approve" ? "approvedToast" : "rejectedToast"), false);
       await loadExplorer();
+      refreshPending();
     } catch (e) { showToast(String(e.message || e), true); }
   }
 
@@ -1555,6 +1663,7 @@
     }
     await loadExplorer();
     renderApproveAll();
+    refreshPending();
   }
 
   async function restoreCard(id) {
@@ -1846,6 +1955,7 @@
       state.lang = state.lang === "en" ? "ko" : "en";
       localStorage.setItem("yoondb_lang", state.lang);
       applyLang();
+      applyProjectFilter();
       renderExplorer();
     });
 
@@ -1860,10 +1970,7 @@
 
     document.querySelectorAll("#statusChips .chip").forEach((c) => {
       c.addEventListener("click", () => {
-        document.querySelectorAll("#statusChips .chip").forEach((x) => x.classList.remove("active"));
-        c.classList.add("active");
-        state.filterStatus = c.getAttribute("data-status") || "active";
-        clearArchiveConfirm();
+        showStatus(c.getAttribute("data-status") || "active");
         loadExplorer();
       });
     });
@@ -1886,6 +1993,14 @@
         document.querySelectorAll("#viewToggle .chip").forEach((x) => x.classList.toggle("active", x.getAttribute("data-view") === m));
         renderExplorer();
       });
+    });
+
+    $("pendingBtn").addEventListener("click", () => { showStatus("proposed"); switchTab("explorer"); });
+    $("projectFilter").addEventListener("change", () => {
+      state.filterProject = $("projectFilter").value;
+      applyProjectFilter();
+      renderExplorer();
+      renderInspector();
     });
 
     $("cardSearch").addEventListener("input", () => {
@@ -1958,7 +2073,7 @@
       clearInterval(state.autoTimer);
       state.autoTimer = null;
       if ($("auditAutoRefresh").checked) {
-        state.autoTimer = setInterval(() => { if (!document.hidden && state.activeTab === "schema") loadAudit(); }, 5000);
+        state.autoTimer = setInterval(() => { if (!document.hidden && state.activeTab === "activity") loadAudit(); }, 5000);
       }
     });
   }
@@ -1967,7 +2082,10 @@
     applyLang();
     initEvents();
     await loadHealth();
+    await refreshPending();
+    if (state.pending) showStatus("proposed");
     await loadExplorer();
+    setInterval(() => { if (!document.hidden) refreshPending(); }, 30000);
   }
   boot();
 })();
