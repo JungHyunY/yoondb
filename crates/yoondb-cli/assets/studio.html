@@ -482,6 +482,7 @@
               <button type="button" class="chip" data-view="cards" data-i18n="viewCards">Cards</button>
             </div>
             <button type="button" class="btn btn-sm btn-primary" id="approveAllBtn" hidden></button>
+            <button type="button" class="btn btn-sm" id="exportMdBtn">Export MD</button>
             <button type="button" class="btn btn-sm" id="exportJsonBtn">Export JSON</button>
             <button type="button" class="btn btn-sm" id="exportCsvBtn">Export CSV</button>
             <button type="button" class="btn btn-sm btn-primary" id="toggleFormBtn" data-i18n="newRule">+ New Rule</button>
@@ -1692,6 +1693,30 @@
     } catch (e) { showToast(String(e.message || e), true); }
   }
 
+  /** 화면에 보이는 항목을 프로젝트, 종류 순으로 묶은 마크다운. 공통 항목이 맨 앞에 온다. */
+  function rowsToMarkdown(rows) {
+    const kinds = ["constraint", "antipattern", "decision", "fact", "exemplar"];
+    const rank = (r) => { const i = kinds.indexOf(r.kind); return i < 0 ? kinds.length : i; };
+    const sorted = rows.slice().sort((a, b) =>
+      (b.project === "*") - (a.project === "*") || a.project.localeCompare(b.project) || rank(a) - rank(b));
+    const out = ["# YoonDB", "", fmtShortTime(new Date().toISOString()) + " · " + t("rowCount").replace("{n}", rows.length)];
+    let project = null;
+    let kind = null;
+    sorted.forEach((r) => {
+      if (r.project !== project) {
+        project = r.project;
+        kind = null;
+        out.push("", "## " + (project === "*" ? t("projectGlobal") : project));
+      }
+      if (r.kind !== kind) {
+        kind = r.kind;
+        out.push("", "### " + t("kind_" + kind));
+      }
+      out.push("", "#### " + r.title, "", "`" + r.id + "`", "", r.content.trim());
+    });
+    return out.join("\n") + "\n";
+  }
+
   function downloadBlob(content, mime, filename) {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -2025,6 +2050,10 @@
     });
 
     $("approveAllBtn").addEventListener("click", onApproveAll);
+    $("exportMdBtn").addEventListener("click", () => {
+      const scope = state.filterProject === "*" ? "shared" : (state.filterProject || "all");
+      downloadBlob(rowsToMarkdown(state.explorerRows), "text/markdown;charset=utf-8", "yoondb-" + scope + ".md");
+    });
     $("exportJsonBtn").addEventListener("click", () => {
       downloadBlob(JSON.stringify(state.explorerRows, null, 2), "application/json", "yoondb-nodes.json");
     });
