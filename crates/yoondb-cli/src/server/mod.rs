@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::Router;
@@ -34,7 +34,9 @@ use tokio::sync::RwLock;
 use yoondb_core::AuditLogger;
 use yoondb_core::YoonDb;
 use yoondb_core::default_audit_log_path;
+use yoondb_core::rfc3339_utc_now;
 
+use crate::maintenance::daily_backup;
 use crate::mcp::EmbedderSpec;
 
 use self::commit::{handle_commit, handle_compact};
@@ -67,8 +69,11 @@ pub struct ServeConfig {
     /// 사람이 아닌 작성자의 쓰기를 승인 전까지 제안으로 보관한다.
     pub require_approval: bool,
     pub embedder: Option<EmbedderSpec>,
+    /// 하루 한 번 만드는 백업을 며칠치 남길지. 0이면 만들지 않는다.
+    pub backup_days: usize,
 }
 
+const BACKUP_CHECK: Duration = Duration::from_secs(3600);
 pub const MAX_MCP_SESSIONS: usize = 512;
 #[derive(Debug, Clone)]
 pub struct McpSessionEntry {
@@ -169,6 +174,7 @@ pub async fn run_server(cfg: ServeConfig) -> Result<(), String> {
         .await
         .map_err(|e| format!("failed to bind {addr}: {e}"))?;
     spawn_auto_embed(state.clone());
+    spawn_daily_backup(state.clone(), cfg.backup_days);
     let app = build_router(state);
     eprintln!(
         "yoondb serve listening on http://{addr} (db={}, require_actor_id={})",
@@ -183,6 +189,23 @@ pub async fn run_server(cfg: ServeConfig) -> Result<(), String> {
         .await
         .map_err(|e| format!("server error: {e}"))?;
     Ok(())
+}
+
+/// 켤 때 한 번, 그 뒤로 한 시간마다 그날 백업이 있는지 확인한다.
+fn spawn_daily_backup(state: AppState, keep: usize) {
+    if keep == 0 {
+        return;
+    }
+    tokio::spawn(async move {
+        loop {
+            let today = &rfc3339_utc_now()[..10];
+            let made = daily_backup(&mut *state.db.write().await, &state.db_path, today, keep);
+            if let Err(e) = made {
+                eprintln!("{e}");
+            }
+            tokio::time::sleep(BACKUP_CHECK).await;
+        }
+    });
 }
 
 async fn shutdown_signal() {

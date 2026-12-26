@@ -79,7 +79,7 @@ const NO_LOCAL_EMBED: &str = "this build has no built-in embedding model (build 
 
 fn usage_text() -> &'static str {
     "Usage:\n\
-  yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--no-ui] [--require-approval] [--model-dir <dir> | --ollama-url <url> --model <name>]\n\
+  yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--no-ui] [--require-approval] [--backup-days <n>] [--model-dir <dir> | --ollama-url <url> --model <name>]\n\
   yoondb audit --db <file.ydb> [--actor-id <id>] [--op <op>] [--limit 20] [--audit-log <path.jsonl>] [--endpoint <url>] [--api-key <key>] [--json]\n\
   yoondb mcp --db <file.ydb> [--model-dir <dir> | --ollama-url <url> --model <name>]\n\
   yoondb install-model [--model-dir <dir>] (downloads the built-in Korean/English embedding model next to the program; used automatically from then on)\n\
@@ -207,6 +207,14 @@ fn main() {
             let no_ui = has_flag(&args, "--no-ui");
             let require_approval = has_flag(&args, "--require-approval");
             let embedder = embedder_from_args(&args);
+            let backup_days = match arg_value(&args, "--backup-days").map(|s| s.parse()) {
+                None => 14,
+                Some(Ok(days)) => days,
+                Some(Err(_)) => {
+                    eprintln!("--backup-days needs a number (0 turns daily backups off)");
+                    process::exit(1);
+                }
+            };
             let cfg = ServeConfig {
                 db_path,
                 host,
@@ -218,6 +226,7 @@ fn main() {
                 no_ui,
                 require_approval,
                 embedder,
+                backup_days,
             };
             let rt = tokio::runtime::Runtime::new().unwrap_or_else(|e| {
                 eprintln!("tokio runtime error: {e}");

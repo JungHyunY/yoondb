@@ -61,6 +61,7 @@ impl Server {
             no_ui: true,
             require_approval: false,
             embedder: Some(EmbedderSpec::Ollama { base_url: ollama, model: "m".into() }),
+            backup_days: 0,
         })
         .unwrap();
         tasks.extend(spawn_auto_embed(state.clone()));

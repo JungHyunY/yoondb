@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
+use yoondb_cli::maintenance::daily_backup;
 use yoondb_cli::server::{build_router, AppState, ServeConfig, ServeLock};
 use yoondb_core::{
     default_audit_log_path, read_audit_file, EmbedStatus, Node, NodeStatus, NodeType, TxMutation,
@@ -97,6 +98,7 @@ async fn spawn_test_server(db_path: PathBuf) -> (String, ServeLock, tokio::task:
         no_ui: true,
         require_approval: false,
         embedder: None,
+        backup_days: 0,
     };
     let (state, lock) = AppState::open(&cfg).expect("open AppState");
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -304,4 +306,52 @@ async fn serve_compact_requires_actor_then_compacts_and_keeps_serving() {
 
     drop(reopened);
     cleanup(&db_path);
+}
+
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn daily_backup_is_made_once_a_day_and_opens_with_the_same_entries() {
+    let db_path = temp_db_path("daily_once");
+    seed_churn(&db_path, 3);
+    let mut db = YoonDb::open(&db_path).unwrap();
+    let expected = db.snapshot_branch("main").unwrap().nodes.len();
+
+    let made = daily_backup(&mut db, &db_path, "2026-12-26", 14).unwrap().expect("first backup of the day");
+    assert_eq!(daily_backup(&mut db, &db_path, "2026-12-26", 14).unwrap(), None);
+
+    let copy = YoonDb::open(&made).unwrap();
+    assert_eq!(copy.snapshot_branch("main").unwrap().nodes.len(), expected);
+}
+
+#[test]
+fn daily_backup_keeps_the_newest_days_and_leaves_other_files_alone() {
+    let db_path = temp_db_path("daily_keep");
+    seed_churn(&db_path, 1);
+    let mut db = YoonDb::open(&db_path).unwrap();
+    let first = daily_backup(&mut db, &db_path, "2026-12-01", 2).unwrap().unwrap();
+    let dir = first.parent().unwrap().to_path_buf();
+    let stem = first.file_name().unwrap().to_str().unwrap().replace("2026-12-01.ydb", "");
+    fs::write(dir.join("my-own-copy.ydb"), "x").unwrap();
+    fs::write(dir.join(format!("{stem}before-move.ydb")), "x").unwrap();
+
+    for day in ["2026-12-02", "2026-12-03"] {
+        daily_backup(&mut db, &db_path, day, 2).unwrap();
+    }
+
+    let mut expected = vec![
+        "my-own-copy.ydb".to_string(),
+        format!("{stem}2026-12-02.ydb"),
+        format!("{stem}2026-12-03.ydb"),
+        format!("{stem}before-move.ydb"),
+    ];
+    expected.sort();
+    assert_eq!(names_in(&dir), expected);
 }

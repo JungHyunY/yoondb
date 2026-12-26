@@ -48,6 +48,7 @@ impl Server {
             no_ui: true,
             require_approval,
             embedder: None,
+            backup_days: 0,
         })
         .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

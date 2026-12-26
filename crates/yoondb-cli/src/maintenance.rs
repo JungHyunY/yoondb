@@ -1,6 +1,7 @@
 //! 유지보수 명령(`compact`, `repair`)의 공용 로직. CLI와 서버 핸들러가 함께 쓴다.
 
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,6 +17,54 @@ pub fn backup_sibling_path(db_path: &Path, label: &str) -> PathBuf {
     let mut os: OsString = db_path.to_path_buf().into_os_string();
     os.push(format!(".{label}-{secs}.bak"));
     PathBuf::from(os)
+}
+
+/// `<db>.backups/<db 이름>-<YYYY-MM-DD>.ydb`에 하루 한 번 백업하고, 최근 `keep`개만 남긴다.
+/// 그날 백업이 이미 있으면 `None`. 이름이 이 형식과 다른 파일은 지우지 않는다.
+pub fn daily_backup(
+    db: &mut YoonDb,
+    db_path: &Path,
+    today: &str,
+    keep: usize,
+) -> Result<Option<PathBuf>, String> {
+    let mut dir: OsString = db_path.to_path_buf().into_os_string();
+    dir.push(".backups");
+    let dir = PathBuf::from(dir);
+    let prefix = format!("{}-", db_path.file_stem().unwrap_or_default().to_string_lossy());
+    let dest = dir.join(format!("{prefix}{today}.ydb"));
+    if dest.exists() {
+        return Ok(None);
+    }
+
+    let failed = |e: String| format!("backup to {} failed: {e}", dest.display());
+    fs::create_dir_all(&dir).map_err(|e| failed(e.to_string()))?;
+    // 복사 도중 꺼져도 반쪽 파일이 그날 백업으로 남지 않도록 이름을 마지막에 붙인다.
+    let partial = dir.join(format!("{prefix}{today}.partial"));
+    db.backup_to(&partial).map_err(|e| failed(e.to_string()))?;
+    fs::rename(&partial, &dest).map_err(|e| failed(e.to_string()))?;
+
+    let mut days: Vec<String> = fs::read_dir(&dir)
+        .map_err(|e| failed(e.to_string()))?
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| {
+            name.strip_prefix(&prefix)
+                .and_then(|rest| rest.strip_suffix(".ydb"))
+                .is_some_and(is_date)
+        })
+        .collect();
+    days.sort();
+    for old in &days[..days.len().saturating_sub(keep)] {
+        fs::remove_file(dir.join(old)).map_err(|e| failed(e.to_string()))?;
+    }
+    Ok(Some(dest))
+}
+
+fn is_date(text: &str) -> bool {
+    text.len() == 10
+        && text.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
 }
 
 /// 컴팩션을 실행한다. 이력을 버리는 경우에는 되돌릴 수 없으므로 기본적으로 백업을 먼저 남긴다.

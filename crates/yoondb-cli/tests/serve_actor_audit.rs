@@ -41,6 +41,7 @@ async fn spawn_test_server(
         no_ui: false,
         require_approval: false,
         embedder: None,
+        backup_days: 0,
     };
     let (state, lock) = AppState::open(&cfg).expect("open AppState");
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -352,6 +353,7 @@ async fn serve_exclusive_file_lock_blocks_second_instance() {
         no_ui: false,
         require_approval: false,
         embedder: None,
+        backup_days: 0,
     };
     let (_state, lock) = AppState::open(&cfg).expect("first instance succeeds");
 
@@ -383,6 +385,7 @@ async fn serve_non_loopback_requires_api_key() {
         no_ui: false,
         require_approval: false,
         embedder: None,
+        backup_days: 0,
     };
     let err = AppState::open(&no_key_cfg).err().expect("must refuse 0.0.0.0 without key");
     assert!(err.contains("without --api-key"));

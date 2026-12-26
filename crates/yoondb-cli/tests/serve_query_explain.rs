@@ -40,6 +40,7 @@ async fn spawn_server(
         no_ui: false,
         require_approval: false,
         embedder: None,
+        backup_days: 0,
     };
     let (state, lock) = AppState::open(&cfg).expect("open AppState");
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
