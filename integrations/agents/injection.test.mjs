@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commonWords, conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
+import { agyReply, commonWords, conditionsFor, fitEntries, fromAgy, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
 
 const hit = (id, project, title, lexical_score, extra = {}) => ({
   lexical_score,
@@ -131,4 +131,29 @@ test("a request for less than all the rules is raised, the rest of it is kept", 
   assert.ok(request.max_tokens >= 100000);
   assert.equal(request.max_rules, 900);
   assert.ok(request.max_antipatterns >= 500);
+});
+
+test("agy events are read as the same events as Claude Code", () => {
+  const common = { conversationId: "c-1", cwd: "D:/projects/app", lastUserInput: "버그 고쳐줘" };
+  assert.deepEqual(fromAgy({ ...common, hookEventName: "SessionStart" }), {
+    hook_event_name: "SessionStart",
+    session_id: "c-1",
+    cwd: "D:/projects/app",
+    prompt: "버그 고쳐줘",
+  });
+  assert.equal(fromAgy({ ...common, hookEventName: "PreInvocation", invocationNum: 0 }).hook_event_name, "UserPromptSubmit");
+  assert.equal(fromAgy({ ...common, hookEventName: "PreInvocation" }).hook_event_name, "UserPromptSubmit");
+});
+
+test("agy asks before every model call, only the first of a turn is a prompt", () => {
+  assert.equal(fromAgy({ hookEventName: "PreInvocation", invocationNum: 1 }), null);
+});
+
+test("without a working folder agy's workspace is used", () => {
+  assert.equal(fromAgy({ hookEventName: "SessionStart", workspacePaths: ["D:/projects/app"] }).cwd, "D:/projects/app");
+});
+
+test("agy gets the text as one system message, or an empty object", () => {
+  assert.deepEqual(agyReply("규칙"), { injectSteps: [{ systemMessage: { systemMessage: "규칙" } }] });
+  assert.deepEqual(agyReply(""), {});
 });

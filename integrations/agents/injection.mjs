@@ -143,3 +143,20 @@ export function withAllRules(request) {
   const raised = Object.entries(ALL_RULES).map(([name, least]) => [name, Math.max(Number(request[name]) || 0, least)]);
   return { ...request, ...Object.fromEntries(raised) };
 }
+
+/**
+ * agy의 훅 입력을 Claude Code의 훅 입력으로 바꾼다. 처리할 일이 없으면 null.
+ * agy의 PreInvocation은 모델을 부를 때마다 실행되므로, 차례의 첫 호출만 사용자의 질문으로 본다.
+ */
+export function fromAgy({ hookEventName, invocationNum = 0, conversationId, cwd, workspacePaths, lastUserInput }) {
+  if (hookEventName === "PreInvocation" && invocationNum > 0) return null;
+  return {
+    hook_event_name: hookEventName === "PreInvocation" ? "UserPromptSubmit" : hookEventName,
+    session_id: conversationId,
+    cwd: cwd || workspacePaths?.[0],
+    prompt: lastUserInput,
+  };
+}
+
+/** agy는 모르는 필드가 있으면 출력 전체를 버린다. */
+export const agyReply = (text) => (text ? { injectSteps: [{ systemMessage: { systemMessage: text } }] } : {});

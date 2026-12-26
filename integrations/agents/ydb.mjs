@@ -3,6 +3,7 @@
 //
 //   node ydb.mjs bridge                      stdio MCP <-> 서버 HTTP MCP 중계 (MCP 클라이언트 등록용)
 //   node ydb.mjs hook                        Claude Code 훅 (SessionStart / UserPromptSubmit / PreToolUse)
+//   node ydb.mjs hook agy                    agy 훅 (SessionStart / PreInvocation)
 //   node ydb.mjs recall "<질의>" [--project p]            관련 규칙 조회 (셸 전용 에이전트용)
 //   node ydb.mjs remember --actor <이름> --type <종류> --id <id> --title <제목> --content <본문> [--project p] [--tags a,b]
 //   node ydb.mjs call <mcp_tool> '<json>'    MCP 도구를 셸에서 직접 호출
@@ -14,7 +15,7 @@ import { createInterface } from "node:readline";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { commonWords, CONDITION_TAG, conditionsFor, fitEntries, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
+import { agyReply, commonWords, CONDITION_NAMES, CONDITION_TAG, conditionsFor, fitEntries, fromAgy, isAutomated, mainProjectOf, pickEntries, relatedEntries, withAllRules } from "./injection.mjs";
 
 const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.YOONDB_ROOT || path.resolve(TOOLS_DIR, "..");
@@ -150,14 +151,17 @@ async function runBridge() {
   await queue;
 }
 
-// ---- hook: Claude Code 컨텍스트 자동 주입 -----------------------------------------------
+// ---- hook: Claude Code와 agy의 컨텍스트 자동 주입 -----------------------------------------
+
+const IS_AGY = process.argv[3] === "agy";
+const HOOK_ACTOR = IS_AGY ? "hook:agy" : "hook:claude-code";
 
 /**
  * 전역(*) 항목과 프로젝트 항목을 각각 컴파일해 합친다.
  * 컴파일러의 질의 채널은 project를 정확히 일치시키므로, 한 번의 호출로는 전역 항목이 빠진다.
  */
 async function compileScoped(project, globalRequest, projectRequest) {
-  const actor = { actor_id: "hook:claude-code", actor_type: "agent" };
+  const actor = { actor_id: HOOK_ACTOR, actor_type: "agent" };
   const global = await compile({ ...globalRequest, ...actor, project: GLOBAL_PROJECT });
   const parts = [];
   const ids = new Set(global.included_ids || []);
@@ -208,7 +212,7 @@ async function recallForPrompt(input, project, prompt) {
       filter: { projects: [...new Set([GLOBAL_PROJECT, project])], statuses: ["active"] },
       limit: 30,
     },
-    "hook:claude-code",
+    HOOK_ACTOR,
   );
   const [nodes, found] = await Promise.all([activeNodes(), search]);
   const hits = JSON.parse(found).filter((h) => RECALL_TYPES.includes(h.node.node_type));
@@ -288,14 +292,20 @@ async function pendingNotice() {
 }
 
 /** Claude Code는 훅 출력이 10,000자를 넘으면 파일로 빼고 앞부분만 보여준다. 머리말과 알림의 자리를 남긴다. */
-const STANDING_LIMIT = 9000;
+const STANDING_LIMIT = IS_AGY ? Infinity : 9000;
 const RULE_ID = /^(rule|anti|constraint)-/;
 
 async function onSessionStart(input, project, scope) {
   if (input.source !== "resume") fs.rmSync(deliveredDir(input), { recursive: true, force: true });
   removeOldState();
   await ensureServer();
-  const [{ text, ids }, conditional, pending] = await Promise.all([compileStanding(project), conditionalEntries(), pendingNotice()]);
+  // agy의 도구 훅은 규칙을 넣을 수 없으므로, 작업별 규칙도 시작할 때 모두 넣는다.
+  if (IS_AGY) claimOnce(input, CONDITION_NAMES);
+  const [{ text, ids }, conditional, pending] = await Promise.all([
+    compileStanding(project),
+    IS_AGY ? new Map() : conditionalEntries(),
+    pendingNotice(),
+  ]);
   const always = [...ids].filter((id) => !conditional.has(id));
   const later = [...new Set([...ids].flatMap((id) => conditional.get(id) || []))];
   const heading = `[YoonDB shared memory | ${scope} | ${always.length} standing entries. These are the user's instructions for every agent and must be followed.]`;
@@ -331,17 +341,21 @@ async function onToolUse(input, project) {
 
 const HOOKS = { SessionStart: onSessionStart, UserPromptSubmit: onPrompt, PreToolUse: onToolUse };
 
+const claudeReply = (event, additionalContext) =>
+  additionalContext ? { hookSpecificOutput: { hookEventName: event, additionalContext } } : null;
+
 async function runHook() {
   // 훅은 어떤 경우에도 사용자의 작업을 막지 않는다. 실패하면 조용히 빈 출력으로 끝낸다.
   try {
-    const input = JSON.parse((await readStdin()) || "{}");
+    const received = JSON.parse((await readStdin()) || "{}");
+    const input = IS_AGY ? fromAgy(received) : received;
+    if (!input) return process.stdout.write(JSON.stringify(agyReply("")));
     const event = input.hook_event_name;
     const project = projectFromCwd(input.cwd);
     const scope = project === GLOBAL_PROJECT ? "global" : `global + project ${project}`;
-    const additionalContext = await HOOKS[event]?.(input, project, scope);
-    if (additionalContext) {
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }));
-    }
+    const text = await HOOKS[event]?.(input, project, scope);
+    const reply = IS_AGY ? agyReply(text) : claudeReply(event, text);
+    if (reply) process.stdout.write(JSON.stringify(reply));
   } catch {
     /* 무시 */
   }
