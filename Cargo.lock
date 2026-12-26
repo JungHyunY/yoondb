@@ -2111,8 +2111,10 @@ version = "0.5.0"
 dependencies = [
  "axum",
  "fs2",
+ "getrandom 0.3.4",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "ureq 2.12.1",
  "yoondb-core",

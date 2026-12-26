@@ -32,7 +32,7 @@ pub fn validate_bind_security(host: &str, api_key: Option<&str>) -> Result<(), S
     Ok(())
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(super) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }

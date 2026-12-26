@@ -11,13 +11,26 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 struct Server {
     base: String,
+    /// PIN으로 연 사용자 세션. 승인 모드에서만 있다.
+    token: String,
     dir: PathBuf,
     lock: Option<ServeLock>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl Server {
+    /// 승인 모드면 사용자가 PIN을 정해 둔 상태로 시작한다.
     async fn start(require_approval: bool) -> Self {
+        let mut s = Self::start_without_pin(require_approval).await;
+        if require_approval {
+            let (code, v) = s.post("/v1/pin", "user", json!({"pin": "2468"})).await;
+            assert_eq!(code, 200, "{v}");
+            s.token = v["token"].as_str().unwrap().to_string();
+        }
+        s
+    }
+
+    async fn start_without_pin(require_approval: bool) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "yoondb_approval_{}_{}",
             std::process::id(),
@@ -43,16 +56,18 @@ impl Server {
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        Self { base, dir, lock: Some(lock), task }
+        Self { base, token: String::new(), dir, lock: Some(lock), task }
     }
 
     async fn send(&self, method: &str, path: &str, actor_type: &str, body: Value) -> (u16, Value) {
         let url = format!("{}{path}", self.base);
         let (method, actor_type) = (method.to_string(), actor_type.to_string());
+        let token = if actor_type == "user" { self.token.clone() } else { String::new() };
         tokio::task::spawn_blocking(move || {
             let req = ureq::request(&method, &url)
                 .set("X-YoonDB-Actor-Id", &format!("{actor_type}/1"))
-                .set("X-YoonDB-Actor-Type", &actor_type);
+                .set("X-YoonDB-Actor-Type", &actor_type)
+                .set("X-YoonDB-User-Token", &token);
             let res = if method == "GET" { req.call() } else { req.send_json(body) };
             match res {
                 Ok(r) | Err(ureq::Error::Status(_, r)) => (r.status(), r.into_json().unwrap()),
@@ -288,4 +303,59 @@ async fn facts_and_the_users_own_entries_need_no_quote() {
     node["node_type"] = json!("fact");
     let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node})).await;
     assert!(ok, "{text}");
+}
+
+/// 에이전트가 HTTP로 직접 사용자라고 밝히는 경우.
+#[tokio::test]
+async fn an_agent_that_calls_itself_the_user_cannot_change_anything_without_the_pin() {
+    let mut s = Server::start(true).await;
+    s.post("/v1/commit", "user", json!({"upsert_nodes": [rule("original")]})).await;
+    s.tool("agent", "ydb_commit_node", json!({"node": rule("from agent")})).await;
+    let id = s.proposals().await[0]["id"].clone();
+
+    for forged in ["", "guess"] {
+        s.token = forged.to_string();
+        let calls = [
+            s.post("/v1/proposals/approve", "user", json!({"id": id})).await,
+            s.post("/v1/proposals/reject", "user", json!({"id": id})).await,
+            s.post("/v1/commit", "user", json!({"upsert_nodes": [rule("spoofed")]})).await,
+            s.send("PUT", "/v1/nodes/rule-x", "user", json!({"content": "spoofed"})).await,
+            s.post("/v1/nodes/rule-x/archive", "user", json!({})).await,
+            s.post("/v1/nodes/rule-x/restore", "user", json!({})).await,
+        ];
+        for (code, v) in calls {
+            assert_eq!((code, &v["code"]), (403, &json!("pin_required")), "{v}");
+        }
+    }
+    assert_eq!(s.active("rule-x").await.unwrap()["content"], "original");
+    assert_eq!(s.proposals().await.len(), 1);
+
+    let (code, v) = s.post("/v1/pin/unlock", "user", json!({"pin": "2468"})).await;
+    assert_eq!(code, 200, "{v}");
+    s.token = v["token"].as_str().unwrap().to_string();
+    assert_eq!(s.post("/v1/proposals/approve", "user", json!({"id": id})).await.0, 200);
+    assert_eq!(s.active("rule-x").await.unwrap()["content"], "from agent");
+}
+
+#[tokio::test]
+async fn before_a_pin_is_set_nobody_counts_as_the_user() {
+    let s = Server::start_without_pin(true).await;
+    let (code, v) = s.post("/v1/commit", "user", json!({"upsert_nodes": [rule("x")]})).await;
+    assert_eq!((code, &v["code"]), (403, &json!("pin_not_set")), "{v}");
+    assert_eq!(s.send("GET", "/health", "user", json!(null)).await.1["pin_set"], false);
+    assert_eq!(s.post("/v1/pin", "user", json!({"pin": "123"})).await.0, 400);
+}
+
+#[tokio::test]
+async fn a_set_pin_cannot_be_replaced_and_wrong_tries_are_limited() {
+    let s = Server::start(true).await;
+    assert_eq!(s.post("/v1/pin", "user", json!({"pin": "9999"})).await.0, 409);
+    let stored = std::fs::read_to_string(s.dir.join("t.ydb.pin")).unwrap();
+    assert!(!stored.contains("2468"), "PIN은 해시로만 남는다");
+    for _ in 0..5 {
+        assert_eq!(s.post("/v1/pin/unlock", "user", json!({"pin": "0000"})).await.0, 403);
+    }
+    assert_eq!(s.post("/v1/pin/unlock", "user", json!({"pin": "2468"})).await.0, 429);
+    let audit = std::fs::read_to_string(s.dir.join("t.ydb.audit.jsonl")).unwrap();
+    assert!(audit.contains("wrong PIN") && !audit.contains("2468"), "{audit}");
 }

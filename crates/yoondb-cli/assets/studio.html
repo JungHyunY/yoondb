@@ -410,6 +410,10 @@
   .title-cell { min-width: 240px; max-width: 440px; font-weight: 500; }
   .title-cell .row-note { font-weight: 400; }
   details > summary { cursor: pointer; }
+  .pin-dialog { margin: auto; width: 320px; padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: inherit; }
+  .pin-dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+  .pin-dialog form { display: grid; gap: 12px; }
+  .pin-dialog .toolbar { justify-content: flex-end; }
   td.nowrap, td.nowrap .toolbar { white-space: nowrap; flex-wrap: nowrap; }
   .truncate-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
@@ -450,6 +454,28 @@
       <span data-i18n="authHint">Stored in sessionStorage only.</span>
     </div>
   </div>
+
+  <dialog class="pin-dialog" id="pinDialog" aria-labelledby="pinTitle">
+    <form id="pinForm">
+      <div>
+        <h2 class="panel-title" id="pinTitle"></h2>
+        <div class="panel-subtitle" id="pinHint"></div>
+      </div>
+      <div>
+        <label class="label" for="pinInput" data-i18n="pinLabel">PIN</label>
+        <input type="password" class="input" id="pinInput" autocomplete="off">
+      </div>
+      <div id="pinAgainRow">
+        <label class="label" for="pinAgain" data-i18n="pinAgainLabel">Type it again</label>
+        <input type="password" class="input" id="pinAgain" autocomplete="off">
+      </div>
+      <div class="err-text" id="pinError" role="alert"></div>
+      <div class="toolbar">
+        <button type="button" class="btn" id="pinCancelBtn" data-i18n="cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" data-i18n="pinOk">OK</button>
+      </div>
+    </form>
+  </dialog>
 
   <main class="container">
     <!-- TAB 1: Data Explorer -->
@@ -907,6 +933,18 @@
       samplesLoaded: "3 sample cards added.",
       needBody: "Please enter rule text.",
       authErr: "Unauthorized (401). Please enter a valid API key.",
+      pinNewTitle: "Choose a PIN",
+      pinNewHint: "Approving and editing need this PIN, so an agent cannot approve its own proposals. At least 4 characters.",
+      pinTitle: "Enter your PIN",
+      pinHint: "Asked once until you close this tab.",
+      pinLabel: "PIN",
+      pinAgainLabel: "Type it again",
+      pinOk: "OK",
+      pinShort: "Use at least 4 characters.",
+      pinDiffers: "The two PINs are different.",
+      pinWrong: "Wrong PIN.",
+      pinLocked: "Too many wrong PINs. Try again in one minute.",
+      pinCancelled: "Not done: the PIN was not entered.",
       cacheStable: "Cache Stable",
       hashChanged: "Hash Changed",
       copyPrefix: "Follow these rules strictly:\n\n"
@@ -1034,6 +1072,18 @@
       samplesLoaded: "샘플 카드 3개를 추가했습니다.",
       needBody: "규칙 내용을 입력해 주세요.",
       authErr: "인증 실패(401). 올바른 API 키를 입력해 주세요.",
+      pinNewTitle: "PIN 정하기",
+      pinNewHint: "에이전트가 제안을 스스로 승인하지 못하도록, 승인과 수정에 이 PIN을 씁니다. 4자 이상이면 됩니다.",
+      pinTitle: "PIN 입력",
+      pinHint: "이 탭을 닫을 때까지 한 번만 묻습니다.",
+      pinLabel: "PIN",
+      pinAgainLabel: "한 번 더 입력",
+      pinOk: "확인",
+      pinShort: "4자 이상 입력해 주세요.",
+      pinDiffers: "두 PIN이 서로 다릅니다.",
+      pinWrong: "PIN이 맞지 않습니다.",
+      pinLocked: "PIN을 여러 번 틀렸습니다. 1분 뒤에 다시 시도해 주세요.",
+      pinCancelled: "PIN을 입력하지 않아 처리하지 않았습니다.",
       cacheStable: "캐시 유지됨",
       hashChanged: "해시 변경됨",
       copyPrefix: "아래 규칙을 반드시 지켜서 답변하세요:\n\n"
@@ -1101,7 +1151,44 @@
     if (includeJson) h["Content-Type"] = "application/json";
     const key = getApiKey();
     if (key) h["Authorization"] = "Bearer " + key;
+    const userToken = sessionStorage.getItem("yoondb_user_token");
+    if (userToken) h["X-YoonDB-User-Token"] = userToken;
     return h;
+  }
+
+  /** PIN 창을 띄운다. 맞으면 이 탭의 사용자 세션을 저장하고 true, 취소하면 false. */
+  function askPin(isNew) {
+    const dialog = $("pinDialog");
+    const [input, again, error] = [$("pinInput"), $("pinAgain"), $("pinError")];
+    $("pinTitle").textContent = t(isNew ? "pinNewTitle" : "pinTitle");
+    $("pinHint").textContent = t(isNew ? "pinNewHint" : "pinHint");
+    $("pinAgainRow").hidden = !isNew;
+    input.value = again.value = error.textContent = "";
+    dialog.showModal();
+    input.focus();
+    return new Promise((resolve) => {
+      let opened = false;
+      const fail = (message) => { error.textContent = message; input.select(); };
+      $("pinCancelBtn").onclick = () => dialog.close();
+      dialog.onclose = () => resolve(opened);
+      $("pinForm").onsubmit = async (ev) => {
+        ev.preventDefault();
+        const pin = input.value.trim();
+        if (isNew && pin.length < 4) return fail(t("pinShort"));
+        if (isNew && pin !== again.value.trim()) return fail(t("pinDiffers"));
+        const res = await fetch(isNew ? "/v1/pin" : "/v1/pin/unlock", {
+          method: "POST", headers: makeHeaders(true), body: JSON.stringify({ pin })
+        }).catch(() => null);
+        if (!res) return fail("Disconnected");
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 403) return fail(t("pinWrong"));
+        if (res.status === 429) return fail(t("pinLocked"));
+        if (!res.ok) return fail(data.error || "HTTP " + res.status);
+        sessionStorage.setItem("yoondb_user_token", data.token);
+        opened = true;
+        dialog.close();
+      };
+    });
   }
 
   async function apiFetch(url, opts) {
@@ -1115,6 +1202,10 @@
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (_) {}
+    if (res.status === 403 && data && (data.code === "pin_required" || data.code === "pin_not_set")) {
+      if (!(await askPin(data.code === "pin_not_set"))) throw new Error(t("pinCancelled"));
+      return apiFetch(url, { ...opts, headers: makeHeaders(true) });
+    }
     if (!res.ok) throw new Error((data && data.error) ? data.error : ("HTTP " + res.status));
     return data;
   }

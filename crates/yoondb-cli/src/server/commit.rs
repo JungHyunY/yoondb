@@ -22,6 +22,7 @@ use crate::maintenance::run_compact;
 use crate::mcp::NodeArg;
 
 use super::actor::{header_str, resolve_actor_context};
+use super::pin::unconfirmed_user;
 use super::proposals::{needs_approval, to_proposals};
 use super::{AppState};
 
@@ -195,6 +196,10 @@ pub(super) async fn handle_commit(
             return (StatusCode::BAD_REQUEST, Json(json!({ "error": err_msg }))).into_response();
         }
     };
+
+    if let Some(denied) = unconfirmed_user(&state, &headers, &actor) {
+        return denied;
+    }
 
     match execute_commit(&state, parsed, actor, started).await {
         Ok(val) => (StatusCode::OK, Json(val)).into_response(),
