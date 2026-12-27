@@ -45,6 +45,26 @@ cargo build --release -p yoondb-cli -p yoondb-ffi
 
 ---
 
+## Connect Your Agents (`yoondb connect`)
+
+Give Claude Code and agy (Antigravity CLI) the same rules and memory. Run it once in the folder that holds your projects:
+
+```bash
+yoondb connect --dry-run   # shows what would change
+yoondb connect
+yoondb disconnect          # takes YoonDB out of their settings; the memory stays
+```
+
+- **What agents get:** your rules when a session starts, rules tagged `when:<work>` (`code`, `ui`, `commit`, `sap`, `automation`, `plan`, `memory`) when that work starts, and saved decisions or facts that a prompt mentions.
+- **Where:** only sessions under the connected folder. Each folder directly below it is one project; project `*` applies to all of them.
+- **What agents save** waits for your approval in Studio (`http://127.0.0.1:4117`).
+- **What changes on your computer:** hooks in `~/.claude/settings.json` and `~/.gemini/config/hooks.json`, one MCP server named `yoondb-memory` in each agent, and a copy of the program and the memory in `~/.yoondb`. Your other settings stay as they are, each edited file is backed up next to itself, and a file that is not plain JSON is left alone and stops the command.
+- **Options:** `--root <folder>`, `--db <file.ydb>` for a memory you already have, `--port <n>`. After updating YoonDB, run `yoondb connect` again in the same folder.
+
+Node.js is not needed for the hooks. The server starts by itself when an agent needs it.
+
+---
+
 ## Multi-Client Server & YoonDB Studio (`yoondb serve`)
 
 Start one local server to share a single `.ydb` file safely across CLI, SDKs, MCP clients, n8n workflows, and non-technical teammates:

@@ -1,0 +1,66 @@
+//! `yoondb bridge`: 에이전트의 stdio MCP를 공용 서버의 HTTP MCP로 잇는다. 여러 에이전트가 한 DB를 함께 쓴다.
+
+use std::io::{self, BufRead, Write};
+
+use serde_json::{json, Value};
+
+use super::injection::with_all_rules;
+use super::memory::Memory;
+
+/// MCP initialize 응답의 instructions로 전달된다. 에이전트별 지침 파일 없이 사용 규칙을 공유하는 통로다.
+fn instructions(memory: &Memory) -> String {
+    let (root, base) = (memory.root.display(), memory.base());
+    [
+        format!("Shared long-term memory for every agent working under {root} (one database, all agents read and write it)."),
+        format!("READ before starting work: call ydb_compile_context with project = the folder name under {root} (use \"*\" at the root) to get the standing rules. Entries with project \"*\" apply everywhere."),
+        "LOOK UP anything else with recall: query = your question in plain words, project = the folder name.".into(),
+        "WRITE as soon as it is settled, with ydb_commit_node: decisions the user confirmed and why (decision), corrections and prohibitions from the user or pitfalls likely to recur (constraint / antipattern), environment facts not visible in code or git (fact).".into(),
+        "For a rule or a decision, user_said = the user's own words copied exactly (\"\" if the user did not say it) and agent_added = everything in the entry beyond those words: your reading of an unclear word, methods, file names. The user compares the two before approving. Never write \"the user asked for\" about something you added.".into(),
+        "Do NOT write progress notes, one-off task logs, things readable from the code, guesses, or secrets.".into(),
+        "Node ids are lowercase kebab-case with a kind prefix (rule-, anti-, decision-, fact-, example-); project-scoped ids put the project name after the prefix. Update an entry by reusing its id; do not create near-duplicates.".into(),
+        "Always pass your own agent name as actor_id.".into(),
+        format!("Your writes are saved as proposals and are not used until the user approves them in Studio ({base}). Tell the user when you have proposed something, and do not submit it again."),
+    ]
+    .join("\n")
+}
+
+pub fn run() -> Result<(), String> {
+    let memory = Memory::connected()?;
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut session = None;
+    for line in io::stdin().lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+        // 알림(id 없음)에는 응답하지 않는다. 서버는 알림을 모르므로 전달하지도 않는다.
+        if message["id"].is_null() {
+            continue;
+        }
+        let id = message["id"].clone();
+        let reply = memory
+            .ensure_server(&program)
+            .and_then(|()| forward(&memory, message, &mut session))
+            .unwrap_or_else(|e| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": e } }));
+        let mut out = io::stdout().lock();
+        writeln!(out, "{reply}").and_then(|()| out.flush()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn forward(memory: &Memory, mut message: Value, session: &mut Option<String>) -> Result<Value, String> {
+    if message["method"] == "tools/call" && message["params"]["name"] == "ydb_compile_context" {
+        let arguments = match message["params"]["arguments"].take() {
+            Value::Null => json!({}),
+            arguments => arguments,
+        };
+        message["params"]["arguments"] = with_all_rules(arguments);
+    }
+    let reply = memory.post("/mcp", &message, session.as_deref())?;
+    if reply.session.is_some() {
+        *session = reply.session;
+    }
+    let mut answer = reply.json.ok_or(reply.text)?;
+    if message["method"] == "initialize" && answer["result"].is_object() {
+        answer["result"]["instructions"] = json!(instructions(memory));
+    }
+    Ok(answer)
+}

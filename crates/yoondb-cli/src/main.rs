@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process;
 use std::str::FromStr;
 
+use yoondb_cli::agent::{bridge, connect, hook};
 use yoondb_cli::maintenance::{run_compact, run_repair, with_repair_hint};
 use yoondb_cli::mcp::{dispatch_tool, handle_stdio, EmbedderSpec, McpConfig};
 use yoondb_cli::server::{check_not_served, run_server, ServeConfig};
@@ -79,6 +80,8 @@ const NO_LOCAL_EMBED: &str = "this build has no built-in embedding model (build 
 
 fn usage_text() -> &'static str {
     "Usage:\n\
+  yoondb connect [--root <folder>] [--db <file.ydb>] [--port 4117] [--dry-run] (gives Claude Code and agy your rules in this folder and below)\n\
+  yoondb disconnect [--dry-run] (takes YoonDB out of their settings; the memory stays)\n\
   yoondb serve --db <file.ydb> [--host 127.0.0.1] [--port 4100] [--api-key <key>] [--audit-log <path.jsonl>] [--no-audit-log] [--allow-anonymous-writes] [--no-ui] [--require-approval] [--backup-days <n>] [--model-dir <dir> | --ollama-url <url> --model <name>]\n\
   yoondb audit --db <file.ydb> [--actor-id <id>] [--op <op>] [--limit 20] [--audit-log <path.jsonl>] [--endpoint <url>] [--api-key <key>] [--json]\n\
   yoondb mcp --db <file.ydb> [--model-dir <dir> | --ollama-url <url> --model <name>]\n\
@@ -295,6 +298,37 @@ fn main() {
                     eprintln!("{e}");
                     process::exit(1);
                 }
+            }
+        }
+        "connect" | "disconnect" => {
+            let dry_run = has_flag(&args, "--dry-run");
+            let port = arg_value(&args, "--port").map(|s| s.parse());
+            let result = match port {
+                Some(Err(_)) => Err("--port needs a number".to_string()),
+                _ if args[1] == "disconnect" => connect::disconnect(dry_run),
+                port => connect::connect(&connect::Options {
+                    root: arg_value(&args, "--root").map(PathBuf::from),
+                    db: arg_value(&args, "--db").map(PathBuf::from),
+                    port: port.and_then(Result::ok),
+                    dry_run,
+                }),
+            };
+            if let Err(e) = result {
+                eprintln!("{} error: {e}", args[1]);
+                process::exit(1);
+            }
+        }
+        "hook" => match args.get(2).and_then(|name| hook::Agent::parse(name)) {
+            Some(agent) => hook::run(agent),
+            None => {
+                eprintln!("usage: yoondb hook <claude|agy>");
+                process::exit(2);
+            }
+        },
+        "bridge" => {
+            if let Err(e) = bridge::run() {
+                eprintln!("bridge error: {e}");
+                process::exit(1);
             }
         }
         "mcp" => {
