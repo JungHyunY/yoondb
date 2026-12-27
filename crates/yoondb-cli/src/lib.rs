@@ -1,3 +1,4 @@
+pub mod agent;
 pub mod maintenance;
 pub mod mcp;
 pub mod recall;
