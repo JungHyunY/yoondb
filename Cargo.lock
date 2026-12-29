@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "axum",
  "fs2",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "crc32c",
  "fs2",
@@ -2281,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-embed"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ort",
  "serde",
@@ -2295,7 +2295,7 @@ dependencies = [
 
 [[package]]
 name = "yoondb-ffi"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",

@@ -1,4 +1,4 @@
-# YoonDB (`v0.5.0`)
+# YoonDB (`v0.6.0`)
 
 **AI 에이전트들이 함께 쓰는 기억.** A memory that AI agents share: your rules, decisions and facts in one file on your computer, handed to every agent when it needs them, and changed only with your approval.
 
@@ -16,7 +16,7 @@ Inside: a single-file embedded Rust knowledge graph, a deterministic context com
 
 ---
 
-## 5-Second One-Command Install (`v0.5.0`)
+## 5-Second One-Command Install (`v0.6.0`)
 
 Supported platforms: **Windows (`x86_64`)**, **Linux (`x86_64`, `glibc 2.28+`)**, and **macOS (`arm64` / `x86_64`)**.
 
