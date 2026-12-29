@@ -5,5 +5,6 @@ pub mod connect;
 pub mod hook;
 pub mod injection;
 pub mod memory;
+pub mod names;
 mod session;
 pub mod settings;

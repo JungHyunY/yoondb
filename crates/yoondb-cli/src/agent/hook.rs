@@ -1,6 +1,6 @@
 //! `yoondb hook claude|agy`: 세션 시작, 질문, 도구 호출 때 사용자의 규칙을 에이전트의 컨텍스트에 넣는다.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use super::injection::*;
 use super::memory::{home_dir, Memory};
+use super::names::{named_projects, Named};
 use super::session::SessionFile;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,6 +106,8 @@ struct Hook<'a> {
 const WORK_HEADING: &str = "[YoonDB shared memory | the user's rules for this kind of work. They must be followed.]";
 /// 상시 규칙은 세션 시작 때 넣으므로, 질문에서는 나머지 종류만 찾는다.
 const RECALL_TYPES: [&str; 5] = ["fact", "decision", "exemplar", "note", "artifact"];
+/// 질문이 다른 프로젝트를 부를 때 넣는 그 프로젝트 항목들의 글자 수.
+const NAMED_LIMIT: usize = 4500;
 
 impl Hook<'_> {
     fn text(&self) -> Result<String, String> {
@@ -131,15 +134,12 @@ impl Hook<'_> {
         }
         remove_old_state();
         self.ensure_server()?;
-        let conditional = match self.agent {
-            Agent::Claude => conditional_entries(&self.active_nodes()?),
-            // agy의 도구 훅은 규칙을 넣을 수 없으므로, 작업별 규칙도 시작할 때 모두 넣는다.
-            Agent::Agy => {
-                delivered.claim(condition_names().into_iter().map(str::to_string).collect());
-                HashMap::new()
-            }
-        };
-        let Compiled { text, ids } = self.compile_standing()?;
+        let conditional = self.conditional(&self.active_nodes()?);
+        if self.agent == Agent::Agy {
+            delivered.claim(condition_names().into_iter().map(str::to_string).collect());
+        }
+        let own: Vec<String> = Some(self.project.clone()).filter(|p| p != GLOBAL_PROJECT).into_iter().collect();
+        let Compiled { text, ids } = self.compile_standing(&own)?;
         let fitted = fit_entries(&pick_entries(&text, |id| !conditional.contains_key(id)), self.agent.standing_limit(), is_rule);
         // 본문까지 넣은 항목은 이 세션의 질문마다 다시 넣지 않는다.
         delivered.claim(ids.iter().filter(|id| !fitted.shortened.contains(id)).map(|id| entry_key(id)).collect());
@@ -151,15 +151,9 @@ impl Hook<'_> {
                 "[YoonDB shared memory | {} | {always} standing entries. These are the user's instructions for every agent and must be followed.]",
                 self.scope()
             ));
-            parts.push(fitted.text);
+            parts.push(fitted.text.clone());
         }
-        if !fitted.shortened.is_empty() {
-            parts.push(format!(
-                "[{} entries above are titles only. Before work that one of them covers, read it with the recall tool: query = its title, project = {}.]",
-                fitted.shortened.len(),
-                self.project
-            ));
-        }
+        parts.push(titles_only_notice(&fitted, &self.project));
         let mut later: Vec<&str> = Vec::new();
         for condition in ids.iter().filter_map(|id| conditional.get(id)).flatten() {
             if !later.contains(&condition.as_str()) {
@@ -180,13 +174,58 @@ impl Hook<'_> {
         }
         self.ensure_server()?;
         let prompt: String = prompt.chars().take(500).collect();
-        let related = self.recall(&prompt)?;
+        let nodes = self.active_nodes()?;
+        let Named { by_name, by_topic } = named_projects(&prompt, &nodes, &self.project);
+        let mut parts = self.open_named(by_name, &nodes)?;
+        let related = self.recall(&prompt, &nodes, by_topic)?;
         let related = if related.is_empty() {
             String::new()
         } else {
             format!("[YoonDB shared memory | {} | entries related to this prompt]\n{}", self.scope(), related.join("\n"))
         };
-        Ok(join_filled(&[related, work_section(self.rules_for_work()?)], "\n\n"))
+        parts.extend([related, work_section(self.rules_for_work()?)]);
+        Ok(join_filled(&parts, "\n\n"))
+    }
+
+    /// 질문이 다른 프로젝트를 부르면, 그 폴더에서 시작했을 때 받는 항목을 넣는다. 한 세션에 프로젝트마다 한 번이다.
+    fn open_named(&self, named: Vec<String>, nodes: &[Node]) -> Result<Vec<String>, String> {
+        let delivered = self.delivered();
+        let named: Vec<String> = named
+            .into_iter()
+            .filter(|project| !delivered.claim(vec![project_key(project)]).is_empty())
+            .collect();
+        let section = |project: &String| {
+            let compiled = self.compile(project, 100)?;
+            let conditional = self.conditional(nodes);
+            let own: HashSet<&str> = nodes.iter().filter(|n| n.project == *project).map(|n| n.id.as_str()).collect();
+            let picked = pick_entries(&compiled.text, |id| own.contains(id) && !conditional.contains_key(id));
+            let fitted = fit_entries(&picked, NAMED_LIMIT / named.len(), is_rule);
+            let whole = |id: &&String| own.contains(id.as_str()) && !fitted.shortened.contains(id);
+            delivered.claim(compiled.ids.iter().filter(whole).map(|id| entry_key(id)).collect());
+            let heading = format!("[YoonDB shared memory | project {project}, which this prompt names]");
+            Ok(join_filled(&[heading, fitted.text.clone(), titles_only_notice(&fitted, project)], "\n"))
+        };
+        named
+            .iter()
+            .map(section)
+            .collect::<Result<_, String>>()
+            .inspect_err(|_| delivered.release(&named.iter().map(|p| project_key(p)).collect::<Vec<_>>()))
+    }
+
+    /// 이 세션에서 쓰는 프로젝트들: 작업 폴더의 것과 질문이 부른 것.
+    fn projects(&self, nodes: &[Node]) -> Vec<String> {
+        let delivered = self.delivered();
+        let named: BTreeSet<&String> = nodes.iter().map(|n| &n.project).filter(|p| delivered.has(&project_key(p))).collect();
+        let own = Some(&self.project).filter(|p| *p != GLOBAL_PROJECT);
+        own.into_iter().chain(named).cloned().collect()
+    }
+
+    fn conditional(&self, nodes: &[Node]) -> HashMap<String, Vec<String>> {
+        match self.agent {
+            Agent::Claude => conditional_entries(nodes),
+            // agy의 도구 훅은 규칙을 넣을 수 없으므로, 작업별 규칙도 처음부터 모두 넣는다.
+            Agent::Agy => HashMap::new(),
+        }
     }
 
     /// 지금 시작한 작업에 해당하는 규칙. 한 세션에 한 번만 넣는다.
@@ -202,8 +241,9 @@ impl Hook<'_> {
         }
         let rules = || {
             self.ensure_server()?;
-            let conditional = conditional_entries(&self.active_nodes()?);
-            let compiled = self.compile_standing()?;
+            let nodes = self.active_nodes()?;
+            let conditional = conditional_entries(&nodes);
+            let compiled = self.compile_standing(&self.projects(&nodes))?;
             Ok(pick_entries(&compiled.text, |id| {
                 conditional.get(id).is_some_and(|conditions| conditions.iter().any(|c| claimed.contains(c)))
             }))
@@ -212,11 +252,10 @@ impl Hook<'_> {
     }
 
     /// recall 도구와 같은 검색이다. 도구는 항상 가까운 순으로 돌려주므로, 관련 없는 항목을 거르려면 점수가 필요하다.
-    fn recall(&self, prompt: &str) -> Result<Vec<String>, String> {
-        let mut projects = vec![GLOBAL_PROJECT];
-        if self.project != GLOBAL_PROJECT {
-            projects.push(&self.project);
-        }
+    fn recall(&self, prompt: &str, nodes: &[Node], topics: Vec<String>) -> Result<Vec<String>, String> {
+        let mut projects = vec![GLOBAL_PROJECT.to_string()];
+        projects.extend(self.projects(nodes));
+        projects.extend(topics);
         let query = json!({
             "lexical": prompt,
             "semantic_text": prompt,
@@ -228,7 +267,7 @@ impl Hook<'_> {
         let found = self.memory.call_tool("ydb_query_hybrid", &query, self.agent.actor())?;
         let mut hits: Vec<Hit> = serde_json::from_str(&found).map_err(|e| e.to_string())?;
         hits.retain(|hit| RECALL_TYPES.contains(&hit.node.node_type.as_str()));
-        let related = related_entries(prompt, &hits, &common_words(&self.active_nodes()?, COMMON_SHARE));
+        let related = related_entries(prompt, &hits, &common_words(nodes, COMMON_SHARE));
         let fresh: HashSet<String> =
             self.delivered().claim(related.iter().map(|hit| entry_key(&hit.node.id)).collect()).into_iter().collect();
         Ok(related
@@ -261,19 +300,19 @@ impl Hook<'_> {
 
     /// 전역(*) 항목과 프로젝트 항목을 각각 컴파일해 합친다.
     /// 컴파일러의 질의 채널은 project를 정확히 일치시키므로, 한 번의 호출로는 전역 항목이 빠진다.
-    fn compile_standing(&self) -> Result<Compiled, String> {
+    fn compile_standing(&self, projects: &[String]) -> Result<Compiled, String> {
         let global = self.compile(GLOBAL_PROJECT, 0)?;
         let mut parts = Vec::new();
         let mut ids = global.ids;
         if !ids.is_empty() {
             parts.push(global.text);
         }
-        if self.project != GLOBAL_PROJECT {
-            let scoped = self.compile(&self.project, 100)?;
+        for project in projects {
+            let scoped = self.compile(project, 100)?;
             let fresh: Vec<String> = scoped.ids.into_iter().filter(|id| !ids.contains(id)).collect();
             if !fresh.is_empty() {
                 let picked = pick_entries(&scoped.text, |id| !ids.iter().any(|known| known == id));
-                parts.push(format!("### project: {}\n{picked}", self.project));
+                parts.push(format!("### project: {project}\n{picked}"));
                 ids.extend(fresh);
             }
         }
@@ -295,6 +334,16 @@ impl Hook<'_> {
     fn delivered(&self) -> Delivered {
         Delivered { dir: state_dir().join(file_name(&self.input.session_id)) }
     }
+}
+
+fn titles_only_notice(fitted: &Fitted, project: &str) -> String {
+    if fitted.shortened.is_empty() {
+        return String::new();
+    }
+    format!(
+        "[{} entries above are titles only. Before work that one of them covers, read it with the recall tool: query = its title, project = {project}.]",
+        fitted.shortened.len()
+    )
 }
 
 fn work_section(rules: String) -> String {
@@ -325,6 +374,10 @@ fn file_name(text: &str) -> String {
     text.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
+fn project_key(project: &str) -> String {
+    format!("project-{}", file_name(project))
+}
+
 fn entry_key(id: &str) -> String {
     format!("entry-{}", file_name(id))
 }
@@ -342,6 +395,10 @@ impl Delivered {
         }
         let is_first = |name: &String| fs::OpenOptions::new().write(true).create_new(true).open(self.dir.join(name)).is_ok();
         names.into_iter().filter(is_first).collect()
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.dir.join(name).exists()
     }
 
     fn release(&self, names: &[String]) {

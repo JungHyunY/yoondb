@@ -287,3 +287,32 @@ fn a_write_carries_the_session_the_agent_is_in_now() {
     drop(bridge.stdin.take());
     bridge.wait().unwrap();
 }
+
+#[test]
+fn a_prompt_that_names_another_project_brings_its_entries_once() {
+    let mut pc = Computer::new("named");
+    pc.start_server();
+    assert!(pc.connect("work", &[]).status.success());
+    for (id, project, title) in [
+        ("fact-app-overview", "app", "App: 메모장"),
+        ("fact-synclink-overview", "synclink", "SyncLink: 원격 데스크톱"),
+        ("rule-synclink-release", "synclink", "배포 전에 확인받기"),
+    ] {
+        let node_type = if id.starts_with("rule") { "constraint" } else { "fact" };
+        let node = json!({ "id": id, "node_type": node_type, "project": project, "title": title, "content": "내용", "user_said": "", "agent_added": "x" });
+        ureq::post(&format!("http://127.0.0.1:{}/v1/commit", pc.port))
+            .send_json(json!({ "actor_id": "tester", "actor_type": "user", "upsert_nodes": [node] }))
+            .unwrap();
+    }
+    let ask = |session: &str, prompt: &str| {
+        let input = json!({ "hook_event_name": "UserPromptSubmit", "session_id": session, "cwd": pc.dir.join("work/app"), "prompt": prompt });
+        pc.hook("claude", input)
+    };
+    let first = ask("one", "싱크링크 살펴봐");
+    assert!(first.contains("project synclink, which this prompt names"), "{first}");
+    assert!(first.contains("fact-synclink-overview") && first.contains("rule-synclink-release"), "{first}");
+    assert!(!first.contains("fact-app-overview"), "{first}");
+    assert_eq!(ask("one", "싱크링크 다시 봐"), "", "one time in a session");
+    assert!(ask("two", "synclink 봐줘").contains("rule-synclink-release"));
+    assert_eq!(ask("three", "메모장 고쳐"), ask("four", "메모장 고쳐"));
+}

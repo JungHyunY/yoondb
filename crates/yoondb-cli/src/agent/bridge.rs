@@ -19,6 +19,7 @@ fn instructions(memory: &Memory) -> String {
         "For a rule or a decision, user_said = the user's own words copied exactly (\"\" if the user did not say it) and agent_added = everything in the entry beyond those words: your reading of an unclear word, methods, file names. The user compares the two before approving. Never write \"the user asked for\" about something you added.".into(),
         "Do NOT write progress notes, one-off task logs, things readable from the code, guesses, or secrets.".into(),
         "Node ids are lowercase kebab-case with a kind prefix (rule-, anti-, decision-, fact-, example-); project-scoped ids put the project name after the prefix. Update an entry by reusing its id; do not create near-duplicates.".into(),
+        "Each project has one introduction, fact-<project>-overview. If the user calls the project by another name, add that name to its tags as alias:<name>.".into(),
         "Always pass your own agent name as actor_id.".into(),
         format!("Your writes are saved as proposals and are not used until the user approves them in Studio ({base}). Tell the user when you have proposed something, and do not submit it again."),
     ]
