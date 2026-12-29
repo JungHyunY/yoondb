@@ -647,3 +647,43 @@ fn studio_html_supports_edit_archive_restore_without_xss_or_cdn() {
     assert!(html.contains("\"PUT\""));
     assert!(html.contains("confirmArchiveBtn"));
 }
+
+#[tokio::test]
+async fn serve_links_lists_stored_edges_and_names_written_in_the_text() {
+    let db_path = temp_db_path("links");
+    let (base, lock, handle) = spawn_ui_server(db_path.clone(), None, false).await;
+    let node = |id: &str, project: &str, content: &str| {
+        json!({ "id": id, "node_type": "fact", "project": project, "title": id, "content": content, "user_said": "", "agent_added": "x" })
+    };
+    let commit = json!({
+        "actor_id": "tester",
+        "actor_type": "user",
+        "upsert_nodes": [
+            node("fact-a", "app", "fact-b를 따른다. shop.web과 app도 있다"),
+            node("fact-b", "app", "fact-gone, fact-bb, shopping"),
+            node("fact-c", "shop.web", "My Tool 1과 같이 쓴다"),
+            node("fact-d", "My Tool", "")
+        ],
+        "upsert_edges": [{ "id": "e1", "from_node_id": "fact-b", "to_node_id": "fact-c", "edge_type": "depends_on", "metadata": {} }]
+    });
+    let links: Value = tokio::task::spawn_blocking(move || {
+        ureq::post(&format!("{base}/v1/commit")).send_json(commit).unwrap();
+        ureq::get(&format!("{base}/v1/links")).call().unwrap().into_json().unwrap()
+    })
+    .await
+    .unwrap();
+    let found: Vec<[&str; 3]> =
+        links.as_array().unwrap().iter().map(|l| [&l["from"], &l["to"], &l["kind"]].map(|v| v.as_str().unwrap())).collect();
+    assert_eq!(
+        found,
+        [
+            ["fact-a", "fact-b", "mentions"],
+            ["fact-a", "shop.web", "mentions_project"],
+            ["fact-b", "fact-c", "depends_on"],
+            ["fact-c", "My Tool", "mentions_project"],
+        ]
+    );
+    handle.abort();
+    drop(lock);
+    cleanup(&db_path);
+}

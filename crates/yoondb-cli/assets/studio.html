@@ -409,6 +409,41 @@
   .proposal-cell { min-width: 200px; }
   .title-cell { min-width: 240px; max-width: 440px; font-weight: 500; }
   .title-cell .row-note { font-weight: 400; }
+  .graph-wrap { position: relative; height: calc(100vh - 210px); min-height: 420px; }
+  .graph-wrap canvas { display: block; width: 100%; height: 100%; border: 1px solid var(--border); border-radius: 6px; cursor: grab; touch-action: none; }
+  .graph-wrap canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .graph-wrap canvas.dragging { cursor: grabbing; }
+  .graph-wrap canvas.pointing { cursor: pointer; }
+  .graph-tip {
+    position: absolute;
+    max-width: 320px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    font-size: 12px;
+    pointer-events: none;
+  }
+  .graph-side { height: calc(100vh - 210px); min-height: 420px; overflow-y: auto; }
+  .link-list { display: flex; flex-direction: column; gap: 4px; }
+  .link-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .link-item:hover { background: var(--surface-subtle); }
+  .link-item .row-note { margin-left: auto; white-space: nowrap; }
+  .kind-mark { flex: none; width: 12px; height: 12px; }
+  .chip.off { opacity: 0.45; text-decoration: line-through; }
+  .graph-tip[hidden] { display: none; }
   details > summary { cursor: pointer; }
   td.nowrap, td.nowrap .toolbar { white-space: nowrap; flex-wrap: nowrap; }
   .truncate-cell { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -427,6 +462,7 @@
 
       <nav class="tabs" role="tablist">
         <button type="button" class="tab-btn active" data-tab="explorer" data-i18n="tabExplorer">Data Explorer</button>
+        <button type="button" class="tab-btn" data-tab="graph" data-i18n="tabGraph">Graph</button>
         <button type="button" class="tab-btn" data-tab="activity" data-i18n="tabActivity">Activity</button>
         <button type="button" class="tab-btn" data-tab="query" data-i18n="tabQuery">Developer tools</button>
       </nav>
@@ -560,6 +596,33 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- Graph: entries and projects as linked points -->
+    <div class="tab-pane" id="pane-graph">
+      <section class="panel">
+        <div class="panel-header">
+          <div class="toolbar">
+            <div class="toolbar" id="graphKinds"></div>
+            <select class="select" id="graphProject" style="width: auto; padding: 4px 8px;"></select>
+            <input type="text" class="input input-compact" id="graphSearch">
+            <span class="panel-subtitle" id="graphCount"></span>
+          </div>
+          <div class="toolbar">
+            <span class="panel-subtitle" data-i18n="graphHint"></span>
+            <button type="button" class="btn btn-sm" id="graphFitBtn" data-i18n="graphFit">Show all</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="split-explorer">
+            <div class="graph-wrap">
+              <canvas id="graphCanvas" tabindex="0" role="img"></canvas>
+              <div class="graph-tip" id="graphTip" hidden></div>
+            </div>
+            <div class="panel graph-side"><div class="panel-body" id="graphInspector"></div></div>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- TAB 2: Query & Explain -->
@@ -789,6 +852,23 @@
       tabExplorer: "Memory",
       tabQuery: "Developer tools",
       tabActivity: "Activity",
+      tabGraph: "Graph",
+      graphSearch: "Search...",
+      graphFit: "Show all",
+      graphHint: "Drag to move, wheel to zoom, click to read",
+      graphCount: "{n} entries, {p} projects, {l} links",
+      graphEmpty: "Click a point to read the entry. Click a project name to see its entries.",
+      graphLinks: "Linked with",
+      graphNoLinks: "No link to other entries or projects.",
+      graphEntries: "Entries",
+      graphOpenList: "Open in the list",
+      link_superseded_by: "replaced by",
+      link_depends_on: "needs",
+      link_related_to: "related",
+      link_derived_from: "comes from",
+      link_mentions: "names it in the text",
+      link_mentions_project: "names it in the text",
+      showMore: "Show {n} more",
       actorLabel: "Actor ID",
       authPrompt: "API key required for this server.",
       authHint: "Stored in sessionStorage only.",
@@ -917,6 +997,23 @@
       tabExplorer: "규칙·기억",
       tabQuery: "개발 도구",
       tabActivity: "활동 기록",
+      tabGraph: "관계도",
+      graphSearch: "검색",
+      graphFit: "전체 보기",
+      graphHint: "끌어서 이동, 휠로 확대, 눌러서 읽기",
+      graphCount: "항목 {n}개, 프로젝트 {p}개, 연결 {l}개",
+      graphEmpty: "점을 누르면 내용이 나옵니다. 프로젝트 이름을 누르면 그 프로젝트의 항목이 나옵니다.",
+      graphLinks: "연결된 것",
+      graphNoLinks: "다른 항목이나 프로젝트와 연결이 없습니다.",
+      graphEntries: "항목",
+      graphOpenList: "목록에서 보기",
+      link_superseded_by: "대체함",
+      link_depends_on: "필요함",
+      link_related_to: "관련 있음",
+      link_derived_from: "여기서 나옴",
+      link_mentions: "글에 나옴",
+      link_mentions_project: "글에 나옴",
+      showMore: "{n}개 더 보기",
       actorLabel: "작성자 ID",
       authPrompt: "이 서버는 API 키가 필요합니다.",
       authHint: "sessionStorage에만 임시 저장됩니다.",
@@ -1065,6 +1162,7 @@
     editingId: null,
     selectedRow: null,
     explorerRows: [],
+    shownRows: 300,
     sortCol: "priority",
     sortDir: "desc",
     confirmArchiveId: null,
@@ -1169,8 +1267,10 @@
       $("saveCardBtn").textContent = t("saveChanges");
       $("editBannerText").textContent = t("editingPrefix") + state.editingId;
     }
+    $("graphSearch").placeholder = t("graphSearch");
     renderPending();
     renderInspector();
+    if (state.activeTab === "graph") renderGraphTexts();
   }
 
   function switchTab(tab) {
@@ -1184,6 +1284,8 @@
     } else if (tab === "activity") {
       loadStats();
       loadAudit();
+    } else if (tab === "graph") {
+      loadGraph();
     } else {
       loadExplorer();
     }
@@ -1337,10 +1439,10 @@
     return box;
   }
 
-  function renderInspector() {
-    const host = $("inspectorBody");
+  function renderInspector() { showRow($("inspectorBody"), state.selectedRow); }
+
+  function showRow(host, row) {
     clearEl(host);
-    const row = state.selectedRow;
     if (!row) {
       host.appendChild(makeEl("div", "panel-subtitle", t("inspectorEmpty")));
       return;
@@ -1403,7 +1505,8 @@
     renderApproveAll();
     const host = $("explorerListHost");
     clearEl(host);
-    const rows = sortRows(state.explorerRows);
+    const sorted = sortRows(state.explorerRows);
+    const rows = sorted.slice(0, state.shownRows);
 
     if (!rows.length) {
       const empty = makeEl("div", "empty-state");
@@ -1437,6 +1540,7 @@
         grid.appendChild(card);
       });
       host.appendChild(grid);
+      addMoreButton(host, sorted.length - rows.length);
       return;
     }
 
@@ -1504,6 +1608,18 @@
     table.appendChild(tbody);
     wrap.appendChild(table);
     host.appendChild(wrap);
+    addMoreButton(host, sorted.length - rows.length);
+  }
+
+  /** 행이 수천 개면 한 번에 그리지 않는다. */
+  function addMoreButton(host, left) {
+    if (left <= 0) return;
+    const step = Math.min(left, 300);
+    const btn = makeEl("button", "btn btn-sm", t("showMore").replace("{n}", step));
+    btn.type = "button";
+    btn.style.marginTop = "8px";
+    btn.addEventListener("click", () => { state.shownRows += step; renderExplorer(); });
+    host.appendChild(btn);
   }
 
   /** 받은 행에서 프로젝트 선택지를 만들고, 고른 프로젝트의 행만 화면 목록에 남긴다. */
@@ -1551,7 +1667,7 @@
 
   async function loadExplorer() {
     const params = new URLSearchParams();
-    params.set("limit", "1000");
+    params.set("limit", "100000");
     params.set("status", state.filterStatus);
     if (state.filterKind) params.set("kind", state.filterKind);
     const q = $("cardSearch").value.trim();
@@ -1564,6 +1680,7 @@
           && (!needle || (n.title + " " + n.content).toLowerCase().includes(needle)));
       }
       state.fetchedRows = nodes;
+      state.shownRows = 300;
       applyProjectFilter();
       renderExplorer();
       renderInspector();
@@ -1982,7 +2099,415 @@
     } catch (_) {}
   }
 
+  // ---- 관계도 ----
+  // 색만으로 구분하지 않도록 종류마다 모양도 다르다. 각 모양은 반지름 1인 다각형이고, 없으면 원이다.
+  const GRAPH_KINDS = {
+    constraint: { color: "#257de0", shape: [[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]] },
+    antipattern: { color: "#ec4647", shape: [[0, -1.2], [1.1, 0.9], [-1.1, 0.9]] },
+    decision: { color: "#008a17", shape: [[0, -1.25], [1.25, 0], [0, 1.25], [-1.25, 0]] },
+    exemplar: { color: "#f2a600", shape: [[0, 1.2], [1.1, -0.9], [-1.1, -0.9]] },
+    fact: { color: "#64748b", shape: null },
+    note: { color: "#64748b", shape: null, hollow: true }
+  };
+  const graph = { entries: new Map(), projects: new Map(), links: [], hidden: new Set(), selected: null, hovered: null, view: null };
+
+  function paintMark(ctx, kind, x, y, size, outline) {
+    const { color, shape, hollow } = GRAPH_KINDS[kind] || GRAPH_KINDS.fact;
+    ctx.beginPath();
+    if (shape) shape.forEach(([sx, sy]) => ctx.lineTo(x + sx * size, y + sy * size));
+    else ctx.arc(x, y, size, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.fillStyle = hollow ? "#ffffff" : color;
+    ctx.fill();
+    ctx.strokeStyle = outline || (hollow ? color : "#ffffff");
+    ctx.lineWidth = outline || hollow ? 2 : 1;
+    ctx.stroke();
+  }
+
+  function graphMark(kind) {
+    const mark = makeEl("canvas", "kind-mark");
+    mark.width = mark.height = 36;
+    const ctx = mark.getContext("2d");
+    ctx.scale(3, 3);
+    paintMark(ctx, kind, 6, 6, 4.5);
+    return mark;
+  }
+
+  const projectLabel = (name) => name === "*" ? t("projectGlobal") : name;
+
+  async function loadGraph() {
+    try {
+      const [nodes, links] = await Promise.all([
+        apiFetch("/v1/nodes?status=active&limit=100000", { headers: makeHeaders(false) }),
+        apiFetch("/v1/links", { headers: makeHeaders(false) })
+      ]);
+      buildGraph(nodes, links);
+      renderGraphTexts();
+      if (!graph.view) fitGraph();
+      drawGraph();
+    } catch (e) {
+      clearEl($("graphInspector"));
+      $("graphInspector").appendChild(makeEl("div", "err-text", String(e.message || e)));
+    }
+  }
+
+  /** 항목은 자기 프로젝트 둘레에 종류별로 모으고, 연결된 프로젝트끼리 가까이 둔다. 같은 자료면 언제나 같은 모양이다. */
+  function buildGraph(nodes, links) {
+    const order = Object.keys(GRAPH_KINDS);
+    graph.entries = new Map();
+    graph.projects = new Map();
+    nodes.forEach((row) => {
+      const name = row.project || "*";
+      if (!graph.projects.has(name)) graph.projects.set(name, { name, entries: [], links: [], x: 0, y: 0 });
+      const entry = { row, project: graph.projects.get(name), links: [], x: 0, y: 0 };
+      entry.project.entries.push(entry);
+      graph.entries.set(row.id, entry);
+    });
+    graph.links = links.map((l) => {
+      const link = {
+        kind: l.kind,
+        from: graph.entries.get(l.from),
+        to: l.kind === "mentions_project" ? graph.projects.get(l.to) : graph.entries.get(l.to)
+      };
+      return link;
+    }).filter((l) => l.from && l.to);
+    graph.links.forEach((l) => { l.from.links.push(l); l.to.links.push(l); });
+
+    const hubs = [...graph.projects.values()].sort((a, b) =>
+      (b.name === "*") - (a.name === "*") || b.entries.length - a.entries.length || a.name.localeCompare(b.name));
+    hubs.forEach((hub, i) => {
+      hub.entries.sort((a, b) => order.indexOf(a.row.kind) - order.indexOf(b.row.kind) || a.row.id.localeCompare(b.row.id));
+      hub.radius = 15 * Math.sqrt(hub.entries.length + 1.5) + 24;
+      const angle = i * 2.39996;
+      const far = i ? 120 + 60 * Math.sqrt(i) : 0;
+      hub.x = Math.cos(angle) * far;
+      hub.y = Math.sin(angle) * far;
+    });
+    const pulls = graph.links.map((l) => [l.from.project, l.to.project || l.to]).filter(([a, b]) => a !== b);
+    const rounds = hubs.length > 400 ? 60 : 240;
+    for (let round = 0; round < rounds; round++) {
+      const heat = 1 - round / rounds;
+      hubs.forEach((hub, i) => { if (i) { hub.x *= 1 - 0.02 * heat; hub.y *= 1 - 0.02 * heat; } });
+      pulls.forEach(([a, b]) => {
+        const gap = Math.hypot(b.x - a.x, b.y - a.y) - a.radius - b.radius;
+        if (gap <= 0) return;
+        const share = 0.02 * heat;
+        const [dx, dy] = [(b.x - a.x) * share, (b.y - a.y) * share];
+        if (a !== hubs[0]) { a.x += dx; a.y += dy; }
+        if (b !== hubs[0]) { b.x -= dx; b.y -= dy; }
+      });
+      for (let i = 0; i < hubs.length; i++) {
+        for (let j = i + 1; j < hubs.length; j++) {
+          const [a, b] = [hubs[i], hubs[j]];
+          const [dx, dy] = [b.x - a.x, b.y - a.y];
+          const far = Math.hypot(dx, dy) || 1;
+          const push = a.radius + b.radius - far;
+          if (push <= 0) continue;
+          const [ux, uy] = [dx / far, dy / far];
+          const half = i ? 0.5 : 0;
+          a.x -= ux * push * half; a.y -= uy * push * half;
+          b.x += ux * push * (1 - half); b.y += uy * push * (1 - half);
+        }
+      }
+    }
+    hubs.forEach((hub) => hub.entries.forEach((entry, i) => {
+      const far = 15 * Math.sqrt(i + 1.5) + 6;
+      entry.x = hub.x + Math.cos(i * 2.39996) * far;
+      entry.y = hub.y + Math.sin(i * 2.39996) * far;
+    }));
+    const kept = graph.selected && (graph.selected.row ? graph.entries.get(graph.selected.row.id) : graph.projects.get(graph.selected.name));
+    graph.selected = kept || null;
+    graph.hovered = null;
+  }
+
+  function renderGraphTexts() {
+    const kinds = $("graphKinds");
+    clearEl(kinds);
+    const present = new Set([...graph.entries.values()].map((e) => e.row.kind));
+    Object.keys(GRAPH_KINDS).filter((kind) => present.has(kind)).forEach((kind) => {
+      const chip = makeEl("button", "chip" + (graph.hidden.has(kind) ? " off" : ""));
+      chip.type = "button";
+      chip.setAttribute("aria-pressed", String(!graph.hidden.has(kind)));
+      chip.append(graphMark(kind), t("kind_" + kind));
+      chip.addEventListener("click", () => {
+        if (!graph.hidden.delete(kind)) graph.hidden.add(kind);
+        renderGraphTexts();
+        drawGraph();
+      });
+      kinds.appendChild(chip);
+    });
+    const sel = $("graphProject");
+    const chosen = graph.selected && !graph.selected.row ? graph.selected.name : "";
+    clearEl(sel);
+    ["", ...[...graph.projects.keys()].sort()].forEach((name) => {
+      const opt = makeEl("option", "", name ? projectLabel(name) : t("projectAll"));
+      opt.value = name;
+      sel.appendChild(opt);
+    });
+    sel.value = chosen;
+    const named = graph.projects.size - (graph.projects.has("*") ? 1 : 0);
+    const count = t("graphCount").replace("{n}", graph.entries.size).replace("{p}", named).replace("{l}", graph.links.length);
+    $("graphCount").textContent = count;
+    $("graphCanvas").setAttribute("aria-label", count);
+    renderGraphSide();
+  }
+
+  function graphLinkButton(item, note) {
+    const btn = makeEl("button", "link-item");
+    btn.type = "button";
+    if (item.row) btn.appendChild(graphMark(item.row.kind));
+    btn.appendChild(makeEl("span", "", item.row ? (item.row.title || item.row.id) : projectLabel(item.name)));
+    if (note) btn.appendChild(makeEl("span", "row-note", note));
+    btn.addEventListener("click", () => selectInGraph(item, true));
+    return btn;
+  }
+
+  function renderGraphSide() {
+    const host = $("graphInspector");
+    const item = graph.selected;
+    if (!item) {
+      clearEl(host);
+      host.appendChild(makeEl("div", "panel-subtitle", t("graphEmpty")));
+      return;
+    }
+    if (item.row) {
+      showRow(host, item.row);
+    } else {
+      clearEl(host);
+      const top = makeEl("div", "row-between");
+      top.appendChild(makeEl("h3", "panel-title", projectLabel(item.name)));
+      const open = makeEl("button", "btn btn-sm", t("graphOpenList"));
+      open.type = "button";
+      open.addEventListener("click", () => { state.filterProject = item.name; showStatus("active"); switchTab("explorer"); });
+      top.appendChild(open);
+      host.appendChild(top);
+    }
+    const linked = makeEl("div", "link-list");
+    linked.appendChild(makeEl("div", "panel-subtitle", t("graphLinks")));
+    item.links.forEach((l) => linked.appendChild(graphLinkButton(l.from === item ? l.to : l.from, t("link_" + l.kind))));
+    if (!item.links.length) linked.appendChild(makeEl("div", "row-note", t("graphNoLinks")));
+    if (item.row) {
+      host.insertBefore(linked, host.querySelector(".lineage-list"));
+      return;
+    }
+    host.appendChild(linked);
+    const list = makeEl("div", "link-list");
+    list.appendChild(makeEl("div", "panel-subtitle", t("graphEntries") + " " + item.entries.length));
+    item.entries.forEach((entry) => list.appendChild(graphLinkButton(entry)));
+    host.appendChild(list);
+  }
+
+  function selectInGraph(item, move) {
+    graph.selected = item;
+    if (item && move) {
+      if (item.row) Object.assign(graph.view, { x: item.x, y: item.y, scale: Math.max(graph.view.scale, 1.2) });
+      else fitGraph([item, ...item.links.map((l) => (l.from.project === item ? (l.to.project || l.to) : l.from.project))]);
+    }
+    renderGraphTexts();
+    drawGraph();
+  }
+
+  function fitGraph(hubs) {
+    const shown = hubs || [...graph.projects.values()];
+    const box = $("graphCanvas").getBoundingClientRect();
+    if (!shown.length || !box.width) { graph.view = null; return; }
+    const edge = (pick, sign) => sign * Math.max(...shown.map((h) => sign * h[pick] + h.radius));
+    const [left, right, top, bottom] = [edge("x", -1), edge("x", 1), edge("y", -1), edge("y", 1)];
+    const scale = Math.min(box.width / (right - left + 24), box.height / (bottom - top + 24), 2);
+    graph.view = { x: (left + right) / 2, y: (top + bottom) / 2, scale };
+  }
+
+  function drawGraph() {
+    const canvas = $("graphCanvas");
+    const box = canvas.getBoundingClientRect();
+    if (!graph.view || !box.width) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(box.width * ratio);
+    canvas.height = Math.round(box.height * ratio);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(ratio, ratio);
+    const { x, y, scale } = graph.view;
+    const at = (p) => [(p.x - x) * scale + box.width / 2, (p.y - y) * scale + box.height / 2];
+    const inside = (p, pad) => { const [px, py] = at(p); return px > -pad && py > -pad && px < box.width + pad && py < box.height + pad; };
+
+    const needle = $("graphSearch").value.trim().toLowerCase();
+    const isShown = (e) => !graph.hidden.has(e.row.kind);
+    const isFound = (e) => !needle || (e.row.title + " " + e.row.content + " " + e.row.id).toLowerCase().includes(needle);
+    const focus = graph.hovered || graph.selected;
+    const near = focus && new Set([focus, ...focus.links.flatMap((l) => [l.from, l.to]), ...(focus.entries || [focus.project])]);
+    const isLit = (item) => (!near || near.has(item)) && (item.row ? isFound(item) : !needle || item.entries.some(isFound));
+    const dim = (lit) => { ctx.globalAlpha = lit ? 1 : 0.18; };
+    const line = (a, b, color, width, dash) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash || []);
+      ctx.beginPath();
+      ctx.moveTo(...at(a));
+      ctx.lineTo(...at(b));
+      ctx.stroke();
+    };
+
+    const hubs = [...graph.projects.values()];
+    const entries = [...graph.entries.values()].filter(isShown);
+    entries.forEach((e) => {
+      dim(isLit(e) && isLit(e.project));
+      if (inside(e, e.project.radius * scale)) line(e, e.project, "#e2e8f0", 1);
+    });
+    graph.links.forEach((l) => {
+      if (!isShown(l.from) || (l.to.row && !isShown(l.to))) return;
+      const lit = focus ? l.from === focus || l.to === focus : isLit(l.from) && isLit(l.to);
+      dim(lit);
+      if (lit && !focus) ctx.globalAlpha = Math.max(0.12, Math.min(1, 400 / graph.links.length)); // 선이 많으면 점을 가리지 않게 옅게
+      const isStored = !l.kind.startsWith("mentions");
+      line(l.from, l.to, isStored || (focus && lit) ? "#334155" : "#94a3b8", isStored ? 2 : 1.25, l.kind === "mentions_project" ? [4, 4] : null);
+    });
+    ctx.setLineDash([]);
+
+    const size = Math.min(Math.max(5 * scale, 2), 9);
+    entries.filter((e) => inside(e, 12)).forEach((e) => {
+      dim(isLit(e));
+      paintMark(ctx, e.row.kind, ...at(e), size, e === graph.selected ? "#0f172a" : null);
+    });
+    hubs.filter((h) => inside(h, 12)).forEach((h) => {
+      const [px, py] = at(h);
+      dim(isLit(h));
+      ctx.beginPath();
+      ctx.arc(px, py, size + 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#0f172a";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+
+    // 이름은 겹치지 않는 것만 적는다. 고른 것과 큰 프로젝트가 먼저다.
+    const taken = [];
+    graph.labels = [];
+    const write = (item, text, below, font, color) => {
+      const [px, py] = at(item);
+      if (!inside(item, 60)) return;
+      ctx.font = font;
+      const half = ctx.measureText(text).width / 2 + 3;
+      const rect = [px - half, py + below, px + half, py + below + 16];
+      if (taken.some((o) => rect[0] < o[2] && rect[2] > o[0] && rect[1] < o[3] && rect[3] > o[1])) return;
+      taken.push(rect);
+      graph.labels.push({ item, rect });
+      dim(isLit(item));
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#ffffff";
+      ctx.strokeText(text, px, py + below + 12);
+      ctx.fillStyle = color;
+      ctx.fillText(text, px, py + below + 12);
+    };
+    ctx.textAlign = "center";
+    ctx.lineJoin = "round";
+    const family = getComputedStyle(document.body).fontFamily;
+    const short = (text) => text.length > 24 ? text.slice(0, 23) + "…" : text;
+    const nameHub = (h) => write(h, projectLabel(h.name), size + 4, "600 12px " + family, "#0f172a");
+    const nameEntry = (e) => write(e, short(e.row.title || e.row.id), size + 2, "11px " + family, "#475569");
+    if (focus) (focus.row ? nameEntry : nameHub)(focus);
+    hubs.filter((h) => !near || near.has(h)).forEach(nameHub);
+    hubs.filter((h) => near && !near.has(h)).forEach(nameHub);
+    const named = entries.filter((e) => inside(e, 0) && isLit(e) && ((near && near.has(e)) || needle || scale > 2.2));
+    named.slice(0, 200).forEach(nameEntry);
+    ctx.globalAlpha = 1;
+  }
+
+  /** 포인터에서 가장 가까운 점이나 이름. */
+  function graphItemAt(px, py) {
+    const label = (graph.labels || []).find(({ rect }) => px > rect[0] && px < rect[2] && py > rect[1] && py < rect[3]);
+    if (label) return label.item;
+    const box = $("graphCanvas").getBoundingClientRect();
+    const { x, y, scale } = graph.view;
+    const [gx, gy] = [(px - box.width / 2) / scale + x, (py - box.height / 2) / scale + y];
+    let best = null;
+    let least = 12 / scale;
+    const check = (item) => {
+      const far = Math.hypot(item.x - gx, item.y - gy);
+      if (far < least) { best = item; least = far; }
+    };
+    graph.projects.forEach(check);
+    graph.entries.forEach((e) => { if (!graph.hidden.has(e.row.kind)) check(e); });
+    return best;
+  }
+
+  function zoomGraph(factor, px, py) {
+    const box = $("graphCanvas").getBoundingClientRect();
+    const v = graph.view;
+    const scale = Math.min(Math.max(v.scale * factor, 0.05), 8);
+    v.x += (px - box.width / 2) * (1 / v.scale - 1 / scale);
+    v.y += (py - box.height / 2) * (1 / v.scale - 1 / scale);
+    v.scale = scale;
+    drawGraph();
+  }
+
+  function initGraphEvents() {
+    const canvas = $("graphCanvas");
+    const tip = $("graphTip");
+    let press = null;
+    const point = (item, px, py) => {
+      canvas.classList.toggle("pointing", !!item);
+      tip.hidden = !item;
+      if (item) {
+        clearEl(tip);
+        tip.appendChild(makeEl("strong", "", item.row ? (item.row.title || item.row.id) : projectLabel(item.name)));
+        const note = item.row ? t("kind_" + item.row.kind) + " · " + projectLabel(item.project.name) : t("graphEntries") + " " + item.entries.length;
+        tip.appendChild(makeEl("div", "row-note", note));
+        tip.style.left = Math.max(0, Math.min(px + 14, canvas.clientWidth - tip.offsetWidth)) + "px";
+        tip.style.top = (py + 14 + tip.offsetHeight > canvas.clientHeight ? py - 14 - tip.offsetHeight : py + 14) + "px";
+      }
+      if (graph.hovered !== item) { graph.hovered = item; drawGraph(); }
+    };
+    canvas.addEventListener("pointerdown", (ev) => {
+      if (!graph.view) return;
+      canvas.setPointerCapture(ev.pointerId);
+      press = { x: ev.offsetX, y: ev.offsetY, moved: false };
+    });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!graph.view) return;
+      if (!press) { point(graphItemAt(ev.offsetX, ev.offsetY), ev.offsetX, ev.offsetY); return; }
+      const [dx, dy] = [ev.offsetX - press.x, ev.offsetY - press.y];
+      if (!press.moved && Math.hypot(dx, dy) < 4) return;
+      point(null);
+      canvas.classList.add("dragging");
+      graph.view.x -= dx / graph.view.scale;
+      graph.view.y -= dy / graph.view.scale;
+      press = { x: ev.offsetX, y: ev.offsetY, moved: true };
+      drawGraph();
+    });
+    canvas.addEventListener("pointerup", (ev) => {
+      if (press && !press.moved) selectInGraph(graphItemAt(ev.offsetX, ev.offsetY), false);
+      press = null;
+      canvas.classList.remove("dragging");
+    });
+    canvas.addEventListener("pointercancel", () => { press = null; canvas.classList.remove("dragging"); });
+    canvas.addEventListener("pointerleave", () => { if (!press) point(null); });
+    canvas.addEventListener("wheel", (ev) => {
+      if (!graph.view) return;
+      ev.preventDefault();
+      zoomGraph(Math.exp(-ev.deltaY * 0.0015), ev.offsetX, ev.offsetY);
+    }, { passive: false });
+    canvas.addEventListener("keydown", (ev) => {
+      const step = { ArrowLeft: [-60, 0], ArrowRight: [60, 0], ArrowUp: [0, -60], ArrowDown: [0, 60] }[ev.key];
+      if (!graph.view || !(step || "+-=".includes(ev.key))) return;
+      ev.preventDefault();
+      if (!step) { zoomGraph(ev.key === "-" ? 0.8 : 1.25, canvas.clientWidth / 2, canvas.clientHeight / 2); return; }
+      graph.view.x += step[0] / graph.view.scale;
+      graph.view.y += step[1] / graph.view.scale;
+      drawGraph();
+    });
+    $("graphFitBtn").addEventListener("click", () => { graph.selected = null; $("graphSearch").value = ""; fitGraph(); renderGraphTexts(); drawGraph(); });
+    $("graphSearch").addEventListener("input", drawGraph);
+    $("graphProject").addEventListener("change", (ev) => {
+      const hub = graph.projects.get(ev.target.value) || null;
+      if (!hub) fitGraph();
+      selectInGraph(hub, true);
+    });
+    new ResizeObserver(() => { if (state.activeTab === "graph") drawGraph(); }).observe(canvas.parentElement);
+  }
+
   function initEvents() {
+    initGraphEvents();
     $("actorInput").value = localStorage.getItem("yoondb_actor_id") || "user:web-ui";
     $("actorInput").addEventListener("change", () => localStorage.setItem("yoondb_actor_id", getActorId()));
 

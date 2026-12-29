@@ -4,6 +4,7 @@ mod actor;
 mod commit;
 mod compile;
 mod embedding;
+mod links;
 mod lock;
 mod mcp_http;
 mod nodes;
@@ -40,6 +41,7 @@ use crate::mcp::EmbedderSpec;
 
 use self::commit::{handle_commit, handle_compact};
 use self::compile::{handle_audit, handle_compile};
+use self::links::handle_links;
 use self::mcp_http::{handle_mcp, handle_mcp_delete};
 use self::nodes::{handle_archive_node, handle_nodes, handle_restore_node, handle_update_node};
 use self::proposals::{handle_approve, handle_list_proposals, handle_reject};
@@ -136,6 +138,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/nodes/{id}", put(handle_update_node))
         .route("/v1/nodes/{id}/archive", post(handle_archive_node))
         .route("/v1/nodes/{id}/restore", post(handle_restore_node))
+        .route("/v1/links", get(handle_links))
         .route("/v1/proposals", get(handle_list_proposals))
         .route("/v1/proposals/approve", post(handle_approve))
         .route("/v1/proposals/reject", post(handle_reject))
