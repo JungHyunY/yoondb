@@ -295,6 +295,33 @@ fn a_write_carries_the_session_the_agent_is_in_now() {
     bridge.wait().unwrap();
 }
 
+/// `link`가 `folder`를 가리키게 한다. Windows의 심볼릭 링크는 권한이 필요하므로 정션을 쓴다.
+fn link_folder(folder: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(folder, link).unwrap();
+    #[cfg(windows)]
+    assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).args([link, folder]).output().unwrap().status.success());
+}
+
+/// macOS의 `/tmp`처럼 같은 폴더를 두 이름으로 부를 수 있다. 에이전트가 어느 쪽을 말해도 같은 폴더다.
+#[test]
+fn a_linked_folder_is_the_folder_it_points_to() {
+    let mut pc = Computer::new("linked");
+    pc.start_server();
+    pc.commit(vec![entry("rule-test", "*", "시험 규칙")]);
+    link_folder(&pc.dir.join("work"), &pc.dir.join("link"));
+    let start = |folder: &str| pc.hook("claude", json!({ "hook_event_name": "SessionStart", "session_id": "s", "cwd": pc.dir.join(folder) }));
+
+    let link = pc.dir.join("link").display().to_string();
+    assert!(pc.connect("elsewhere", &["--root", &link]).status.success());
+    let again = pc.run("work", &["connect"]);
+    assert!(again.status.success(), "{}", text(&again));
+    for folder in ["link/app", "work/app", "work"] {
+        assert!(start(folder).contains("시험 규칙"), "{folder}");
+    }
+    assert_eq!(start("elsewhere"), "");
+}
+
 fn entry(id: &str, project: &str, title: &str) -> Value {
     let node_type = if id.starts_with("rule") { "constraint" } else { "fact" };
     json!({ "id": id, "node_type": node_type, "project": project, "title": title, "content": "내용", "user_said": "", "agent_added": "x" })

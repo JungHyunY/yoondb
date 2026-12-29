@@ -301,8 +301,12 @@ fn path_parts(path: &Path) -> Vec<String> {
 }
 
 /// 작업 폴더가 `root/<name>/...`이면 <name>, 그 폴더가 git 워크트리면 원래 프로젝트, root면 전역(*).
-/// root 밖이면 None.
+/// root 밖이면 None. 이름이 달라도 링크를 따라가면 root 안일 수 있다.
 pub fn project_of(root: &Path, cwd: &Path) -> Option<String> {
+    project_below(root, cwd).or_else(|| project_below(&root.canonicalize().ok()?, &cwd.canonicalize().ok()?))
+}
+
+fn project_below(root: &Path, cwd: &Path) -> Option<String> {
     let same = |a: &String, b: &String| if cfg!(windows) { a.to_lowercase() == b.to_lowercase() } else { a == b };
     let (base, parts) = (path_parts(root), path_parts(cwd));
     if parts.len() < base.len() || !base.iter().zip(&parts).all(|(a, b)| same(a, b)) {

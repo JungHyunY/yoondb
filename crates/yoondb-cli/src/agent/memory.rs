@@ -131,13 +131,14 @@ impl Memory {
     }
 }
 
+/// 링크를 거친 이름(macOS의 `/tmp`와 `/private/tmp`)도 같은 경로로 본다.
 pub fn same_path(a: &Path, b: &Path) -> bool {
     let plain = |p: &Path| {
         let text = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
         let text = if cfg!(windows) { text.replace('\\', "/").to_lowercase() } else { text };
         text.trim_end_matches('/').to_string()
     };
-    plain(a) == plain(b)
+    plain(a) == plain(b) || a.canonicalize().is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
 
 /// 훅이 끝나도 서버는 남아야 한다.
