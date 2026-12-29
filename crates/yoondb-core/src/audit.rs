@@ -268,10 +268,25 @@ pub struct AuditRecord {
     pub latency_ms: f64,
 }
 
+/// 이번 달 기록은 정한 파일에 쓰고, 달이 바뀌면 그 파일을 `<이름>-YYYY-MM.jsonl`로 옮긴다.
 #[derive(Clone)]
 pub struct AuditLogger {
     path: Option<PathBuf>,
-    writer: Arc<Mutex<Option<File>>>,
+    writer: Arc<Mutex<Option<MonthFile>>>,
+}
+
+struct MonthFile {
+    month: String,
+    file: File,
+}
+
+impl MonthFile {
+    fn open(path: &Path) -> Result<Self> {
+        let month = month_of(&rfc3339_utc_now());
+        move_earlier_month(path, &month)?;
+        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        Ok(Self { month, file })
+    }
 }
 
 impl AuditLogger {
@@ -282,10 +297,10 @@ impl AuditLogger {
                 fs::create_dir_all(parent)?;
             }
         }
-        let file = OpenOptions::new().create(true).append(true).open(&p)?;
+        let writer = MonthFile::open(&p)?;
         Ok(Self {
             path: Some(p),
-            writer: Arc::new(Mutex::new(Some(file))),
+            writer: Arc::new(Mutex::new(Some(writer))),
         })
     }
 
@@ -305,13 +320,16 @@ impl AuditLogger {
             .writer
             .lock()
             .map_err(|_| YoonError::InvalidQuery("audit logger mutex poisoned".to_string()))?;
-        let Some(file) = guard.as_mut() else {
+        let (Some(writer), Some(path)) = (guard.as_mut(), &self.path) else {
             return Ok(());
         };
+        if writer.month != month_of(&rfc3339_utc_now()) {
+            *writer = MonthFile::open(path)?;
+        }
         let mut line = serde_json::to_string(record)?;
         line.push('\n');
-        file.write_all(line.as_bytes())?;
-        file.flush()?;
+        writer.file.write_all(line.as_bytes())?;
+        writer.file.flush()?;
         Ok(())
     }
 
@@ -328,6 +346,56 @@ impl AuditLogger {
     }
 }
 
+/// `YYYY-MM`
+fn month_of(ts: &str) -> String {
+    ts.chars().take(7).collect()
+}
+
+fn is_month(text: &str) -> bool {
+    text.len() == 7 && text.char_indices().all(|(i, c)| if i == 4 { c == '-' } else { c.is_ascii_digit() })
+}
+
+fn month_path(path: &Path, month: &str) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{stem}-{month}.jsonl"))
+}
+
+fn move_earlier_month(path: &Path, now: &str) -> Result<()> {
+    let first = match File::open(path) {
+        Ok(file) => records(file).next(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let Some(month) = first.map(|record| month_of(&record.ts)).filter(|month| is_month(month) && month.as_str() < now) else {
+        return Ok(());
+    };
+    let earlier = month_path(path, &month);
+    if earlier.exists() {
+        OpenOptions::new().append(true).open(&earlier)?.write_all(&fs::read(path)?)?;
+        fs::remove_file(path)?;
+    } else {
+        fs::rename(path, &earlier)?;
+    }
+    Ok(())
+}
+
+/// 새 파일부터: 지금 쓰는 파일, 그리고 지난달들.
+fn files_from_newest(path: &Path) -> Vec<PathBuf> {
+    let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let prefix = format!("{}-", path.file_stem().unwrap_or_default().to_string_lossy());
+    let month = |name: &str| name.strip_prefix(&prefix)?.strip_suffix(".jsonl").filter(|m| is_month(m)).map(str::to_string);
+    let mut months: Vec<String> =
+        fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| month(&entry.file_name().to_string_lossy())).collect();
+    months.sort_unstable_by(|a, b| b.cmp(a));
+    let current = Some(path.to_path_buf()).filter(|p| p.exists());
+    current.into_iter().chain(months.iter().map(|m| month_path(path, m))).collect()
+}
+
+/// 읽을 수 없는 줄은 건너뛴다. 쓰다가 전원이 꺼지면 줄이 잘릴 수 있다.
+fn records(file: File) -> impl Iterator<Item = AuditRecord> {
+    BufReader::new(file).split(b'\n').map_while(std::result::Result::ok).filter_map(|line| serde_json::from_slice(&line).ok())
+}
+
 pub fn default_audit_log_path(db_path: &Path) -> PathBuf {
     let mut s = db_path.as_os_str().to_os_string();
     s.push(".audit.jsonl");
@@ -340,39 +408,27 @@ pub fn default_lock_path(db_path: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// 최근 기록부터 돌려준다. 지난달 파일도 읽는다.
 pub fn read_audit_file(
     path: &Path,
     limit: usize,
     actor_id_filter: Option<&str>,
     op_filter: Option<&str>,
 ) -> Result<Vec<AuditRecord>> {
-    if !path.exists() {
-        return Ok(Vec::new());
+    let passes = |filter: Option<&str>, value: &str| filter.is_none_or(|f| f.is_empty() || f == value);
+    let mut recent = Vec::new();
+    for file in files_from_newest(path) {
+        if recent.len() >= limit {
+            break;
+        }
+        let mut matched: Vec<AuditRecord> = records(File::open(file)?)
+            .filter(|r| passes(actor_id_filter, &r.actor_id) && passes(op_filter, &r.op))
+            .collect();
+        matched.reverse();
+        matched.truncate(limit - recent.len());
+        recent.append(&mut matched);
     }
-    let file = File::open(path)?;
-    let reader = BufReader::new(file);
-    let mut matched = Vec::new();
-    for line_res in reader.lines() {
-        let line = line_res?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let rec: AuditRecord = serde_json::from_str(&line)?;
-        if let Some(actor_f) = actor_id_filter.filter(|s| !s.is_empty()) {
-            if rec.actor_id != actor_f {
-                continue;
-            }
-        }
-        if let Some(op_f) = op_filter.filter(|s| !s.is_empty()) {
-            if rec.op != op_f {
-                continue;
-            }
-        }
-        matched.push(rec);
-    }
-    matched.reverse();
-    matched.truncate(limit);
-    Ok(matched)
+    Ok(recent)
 }
 
 /// Format current system time as RFC 3339 UTC (`YYYY-MM-DDTHH:MM:SSZ`).

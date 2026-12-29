@@ -94,7 +94,7 @@ On the default loopback address (`http://127.0.0.1:4100`), a single port exposes
 
 ## Actor ID Attribution & Audit Logging
 
-Every write (`commit`) records who created or updated a rule in both **node metadata** (`actor_id`, `actor_type`, `committed_at`, `session_id`) and an **Append-Only JSONL audit log** (`<db>.audit.jsonl`). `yoondb bridge` fills in the session ID of the conversation the agent is in, so agents do not have to report it and cannot misreport it.
+Every write (`commit`) records who created or updated a rule in both **node metadata** (`actor_id`, `actor_type`, `committed_at`, `session_id`) and an **Append-Only JSONL audit log** (`<db>.audit.jsonl`; earlier months are kept in `<db>.audit-YYYY-MM.jsonl`). `yoondb bridge` fills in the session ID of the conversation the agent is in, so agents do not have to report it and cannot misreport it.
 
 Resolution priority for `actor_id`:
 1. Request JSON body / MCP tool argument `actor_id` (CLI `--actor-id`)
