@@ -28,7 +28,7 @@ fn chunks(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric()).filter(|chunk| !chunk.is_empty())
 }
 
-fn squeeze(text: &str) -> String {
+pub(super) fn squeeze(text: &str) -> String {
     chunks(text).collect::<String>().to_lowercase()
 }
 
@@ -83,10 +83,11 @@ fn sounds(word: &str) -> String {
 }
 
 /// 한글이 든 덩어리가 이 영어 이름을 소리 나는 대로 적은 말로 시작하는가. 뒤에는 조사가 붙을 수 있다.
-fn is_spoken(name: &str, chunk: &str) -> bool {
+pub(super) fn is_spoken(name: &str, chunk: &str) -> bool {
     let chars: Vec<char> = chunk.chars().collect();
     let sound = sounds(name);
-    chars.first().copied().is_some_and(|first| is_hangul(first) && fits_first_vowel(name, first))
+    sound.len() >= MIN_SOUNDS
+        && chars.first().copied().is_some_and(|first| is_hangul(first) && fits_first_vowel(name, first))
         && (syllables(name)..=chars.len()).any(|end| sounds(&chars[..end].iter().collect::<String>()) == sound)
 }
 

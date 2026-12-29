@@ -68,13 +68,34 @@ fn a_shared_entry_also_matches_on_two_english_words_of_its_content() {
 }
 
 #[test]
-fn an_entry_of_the_current_project_needs_only_the_score() {
-    let hits = [hit("decision-app-camera", "app", "카메라 장면", 6.5), hit("decision-app-sound", "app", "효과음", 5.9)];
-    assert_eq!(ids("리플레이 재생은?", &hits), ["decision-app-camera"]);
+fn an_entry_of_a_project_needs_a_prompt_word_in_its_name_or_a_high_score() {
+    let hits = [
+        hit("decision-app-camera", "app", "카메라 장면", 13.5),
+        hit("decision-app-score", "app", "순위표", 12.5),
+        hit("decision-app-replay", "app", "리플레이 저장", 6.5),
+        hit("decision-app-replay-sound", "app", "리플레이 효과음", 5.9),
+    ];
+    assert_eq!(ids("리플레이 재생은?", &hits), ["decision-app-camera", "decision-app-replay"]);
 }
 
 #[test]
-fn a_word_that_many_entries_use_does_not_name_a_shared_entry() {
+fn a_latin_word_of_the_name_matches_its_korean_spelling() {
+    let hits = [hit("decision-app-publish", "app", "Tistory skin and posts", 8.0)];
+    assert_eq!(ids("티스토리는 어떻게 올려?", &hits), ["decision-app-publish"]);
+    assert!(ids("스킨 말고 다른 것", &hits).is_empty());
+}
+
+#[test]
+fn the_name_of_the_project_does_not_name_one_of_its_entries() {
+    let hits = [hit("decision-blue-bird-login", "BlueBird", "BlueBird 로그인 방식", 8.0)];
+    for prompt in ["블루버드가 해결할 수 있어?", "BlueBird가 해결할 수 있어?", "blue bird 고쳐"] {
+        assert!(ids(prompt, &hits).is_empty(), "{prompt}");
+    }
+    assert_eq!(ids("블루버드 로그인 고쳐", &hits), ["decision-blue-bird-login"]);
+}
+
+#[test]
+fn a_word_that_many_entries_use_does_not_name_an_entry() {
     let nodes: Vec<Node> = ["에이전트 메모리", "에이전트가 쓰는 규칙", "맥북 모델", "포트"]
         .iter()
         .enumerate()
@@ -86,7 +107,7 @@ fn a_word_that_many_entries_use_does_not_name_a_shared_entry() {
     assert_eq!(ids_with("맥북에 에이전트 깔아줘", &hits, &common), ["fact-mac"]);
 
     let own = [hit("decision-app-agent", "app", "에이전트 역할", 9.0)];
-    assert_eq!(ids_with("에이전트가 왜 그래?", &own, &common), ["decision-app-agent"]);
+    assert!(ids_with("에이전트가 왜 그래?", &own, &common).is_empty());
 }
 
 #[test]

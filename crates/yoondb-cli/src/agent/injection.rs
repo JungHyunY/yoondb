@@ -8,9 +8,13 @@ use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::names::{is_spoken, squeeze};
+
 pub const GLOBAL_PROJECT: &str = "*";
 const MIN_SEMANTIC: f64 = 0.5;
 const MIN_LEXICAL: f64 = 6.0;
+/// 프로젝트의 항목은 제목에 질문의 단어가 없어도 본문이 이만큼 맞으면 넣는다.
+const STRONG_LEXICAL: f64 = 13.0;
 const MAX_RELATED: usize = 5;
 pub const COMMON_SHARE: f64 = 0.15;
 
@@ -93,8 +97,14 @@ pub fn common_words(nodes: &[Node], share: f64) -> HashSet<String> {
 
 /// 질문이 항목을 가리키는가. 제목, id, 태그의 흔하지 않은 단어 하나 또는 본문의 영어 단어 둘이 질문에 있으면 그렇다고 본다.
 fn names_entry(prompt: &str, node: &Node, common: &HashSet<String>) -> bool {
-    let names = stems_of(&name_of(node));
+    let project = squeeze(&node.project);
+    // 프로젝트 이름은 그 프로젝트의 모든 항목에 붙으므로 어느 항목도 가리키지 않는다.
+    let names: HashSet<String> = stems_of(&name_of(node)).into_iter().filter(|name| !project.contains(name.as_str())).collect();
     if stems_of(prompt).iter().any(|stem| names.contains(stem) && !common.contains(stem)) {
+        return true;
+    }
+    let mut latin = names.iter().filter(|name| name.is_ascii() && !common.contains(*name));
+    if latin.any(|name| words_of(prompt).iter().any(|word| is_spoken(name, word))) {
         return true;
     }
     let content: HashSet<String> = words_of(&node.content).into_iter().collect();
@@ -112,8 +122,9 @@ pub fn related_entries<'a>(prompt: &str, hits: &'a [Hit], common: &HashSet<Strin
         .filter(|hit| match hit.semantic_score {
             Some(score) => score >= MIN_SEMANTIC,
             None => {
-                hit.lexical_score.unwrap_or(0.0) >= MIN_LEXICAL
-                    && (hit.node.project != GLOBAL_PROJECT || names_entry(prompt, &hit.node, common))
+                let score = hit.lexical_score.unwrap_or(0.0);
+                let is_strong = hit.node.project != GLOBAL_PROJECT && score >= STRONG_LEXICAL;
+                score >= MIN_LEXICAL && (is_strong || names_entry(prompt, &hit.node, common))
             }
         })
         .take(MAX_RELATED)
