@@ -9,7 +9,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::injection::*;
-use super::memory::Memory;
+use super::memory::{home_dir, Memory};
+use super::session::SessionFile;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Agent {
@@ -71,6 +72,11 @@ fn answer(agent: Agent) -> Result<Option<Value>, String> {
             }
         }
     };
+    if ["SessionStart", "UserPromptSubmit"].contains(&input.hook_event_name.as_str()) {
+        if let Some(file) = SessionFile::of_agent(&home_dir()?) {
+            file.write(&input.session_id);
+        }
+    }
     let memory = Memory::connected()?;
     let cwd = match &input.cwd {
         Some(cwd) => PathBuf::from(cwd),

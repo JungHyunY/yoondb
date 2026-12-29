@@ -74,7 +74,8 @@ impl Computer {
             .env("TMP", &self.dir)
             .env("TEMP", &self.dir)
             .env("TMPDIR", &self.dir)
-            .env_remove("CLAUDE_CONFIG_DIR");
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("CLAUDE_CODE_SESSION_ID");
         command
     }
 
@@ -117,6 +118,22 @@ impl Computer {
             .unwrap();
         child.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    }
+
+    /// 에이전트가 새 항목 하나를 쓰고, 그 제안에 남은 세션 ID를 돌려준다.
+    fn session_of_write(&self, bridge: &mut Child, id: &str, claimed: Option<&str>) -> Value {
+        use std::io::{BufRead, BufReader, Write};
+        let mut arguments = json!({ "actor_id": "tester", "node": { "id": id, "node_type": "fact", "project": "app", "title": "t", "content": "c" } });
+        if let Some(claimed) = claimed {
+            arguments["session_id"] = json!(claimed);
+        }
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "ydb_commit_node", "arguments": arguments } });
+        writeln!(bridge.stdin.as_mut().unwrap(), "{call}").unwrap();
+        let mut answer = String::new();
+        BufReader::new(bridge.stdout.as_mut().unwrap()).read_line(&mut answer).unwrap();
+        let proposals: Value = ureq::get(&format!("http://127.0.0.1:{}/v1/proposals", self.port)).call().unwrap().into_json().unwrap();
+        let written = proposals.as_array().unwrap().iter().find(|p| p["target_id"] == id);
+        written.unwrap_or_else(|| panic!("not written: {answer}"))["metadata"]["session_id"].clone()
     }
 
     fn files(&self) -> Vec<(PathBuf, Vec<u8>)> {
@@ -244,4 +261,29 @@ fn a_missing_database_or_agent_is_an_error() {
     let no_agent = pc.run("work", &["connect"]);
     assert!(!no_agent.status.success() && text(&no_agent).contains("Claude Code"), "{}", text(&no_agent));
     assert_eq!(pc.files(), before);
+}
+
+#[test]
+fn a_write_carries_the_session_the_agent_is_in_now() {
+    let mut pc = Computer::new("session");
+    pc.start_server();
+    assert!(pc.connect("work", &[]).status.success());
+    let mut bridge = pc
+        .command("work", &["bridge"])
+        .env("CLAUDE_CODE_SESSION_ID", "at-launch")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    assert_eq!(pc.session_of_write(&mut bridge, "fact-app-a", None), "at-launch");
+
+    let event = |name: &str, session: &str| json!({ "hook_event_name": name, "session_id": session, "cwd": pc.dir.join("work/app") });
+    pc.hook("claude", event("SessionStart", "after-clear"));
+    assert_eq!(pc.session_of_write(&mut bridge, "fact-app-b", None), "after-clear");
+    assert_eq!(pc.session_of_write(&mut bridge, "fact-app-c", Some("made-up")), "after-clear", "the agent cannot misreport it");
+
+    pc.hook("agy", json!({ "hookEventName": "PreInvocation", "invocationNum": 0, "conversationId": "talk-2", "cwd": pc.dir.join("work/app"), "lastUserInput": "" }));
+    assert_eq!(pc.session_of_write(&mut bridge, "fact-app-d", None), "talk-2");
+    drop(bridge.stdin.take());
+    bridge.wait().unwrap();
 }

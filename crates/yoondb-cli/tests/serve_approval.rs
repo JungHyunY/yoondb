@@ -290,3 +290,21 @@ async fn facts_and_the_users_own_entries_need_no_quote() {
     let (ok, text) = s.tool("agent", "ydb_commit_node", json!({"node": node})).await;
     assert!(ok, "{text}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_session_belongs_to_the_one_who_wrote_last() {
+    let s = Server::start(true).await;
+    let fact = json!({ "id": "fact-app-x", "node_type": "fact", "project": "app", "title": "t", "content": "c" });
+    let (ok, text) = s.tool("agent", "ydb_commit_node", json!({ "session_id": "talk-1", "node": fact })).await;
+    assert!(ok, "{text}");
+    let id = s.proposals().await[0]["id"].clone();
+    assert_eq!(s.post("/v1/proposals/approve", "user", json!({ "id": id })).await.0, 200);
+    let mut node = s.active("fact-app-x").await.unwrap();
+    assert_eq!(node["metadata"]["session_id"], "talk-1");
+
+    node["node_type"] = json!("fact");
+    node["content"] = json!("edited by hand");
+    let (code, reply) = s.post("/v1/commit", "user", json!({ "message": "m", "upsert_nodes": [node] })).await;
+    assert_eq!(code, 200, "{reply}");
+    assert_eq!(s.active("fact-app-x").await.unwrap()["metadata"].get("session_id"), None);
+}

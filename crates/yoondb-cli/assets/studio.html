@@ -812,6 +812,7 @@
       col_committed_at: "Updated",
       linCreated: "Created",
       linUpdated: "Last updated",
+      sessionId: "Session ID",
       linArchived: "Archived",
       rawJson: "Raw JSON",
       userSaid: "Your own words",
@@ -939,6 +940,7 @@
       col_committed_at: "수정일",
       linCreated: "작성",
       linUpdated: "마지막 수정",
+      sessionId: "세션 ID",
       linArchived: "비활성화",
       rawJson: "원본 JSON",
       userSaid: "하신 말씀 그대로",
@@ -1383,6 +1385,12 @@
     addLin(t("linCreated"), row.created_by || row.actor_id, row.created_at || row.committed_at);
     addLin(t("linUpdated"), row.actor_id, row.committed_at);
     if (row.status === "archived") addLin(t("linArchived"), row.archived_by, row.archived_at);
+    if (row.metadata && row.metadata.session_id) {
+      const item = makeEl("div", "lineage-item");
+      item.appendChild(makeEl("span", "panel-subtitle", t("sessionId")));
+      item.appendChild(makeEl("span", "mono", row.metadata.session_id));
+      lineage.appendChild(item);
+    }
     host.appendChild(lineage);
 
     const raw = makeEl("details");
@@ -1961,7 +1969,9 @@
         const tdO = makeEl("td");
         tdO.appendChild(makeEl("span", "badge badge-mono badge-op-" + (r.op || "compile"), r.op));
         tr.appendChild(tdO);
-        tr.appendChild(makeEl("td", "mono", r.actor_id));
+        const tdA = makeEl("td", "mono", r.actor_id);
+        if (r.session_id) tdA.appendChild(makeEl("div", "panel-subtitle", r.session_id));
+        tr.appendChild(tdA);
         tr.appendChild(makeEl("td", "mono", r.transport));
         const tdD = makeEl("td", "mono", r.prefix_hash ? "hash=" + r.prefix_hash.slice(0, 8) : ((r.node_ids || []).join(", ") || "-"));
         if (r.error) tdD.appendChild(makeEl("div", "err-text", r.error));

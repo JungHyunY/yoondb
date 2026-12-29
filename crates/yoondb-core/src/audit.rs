@@ -215,6 +215,8 @@ impl ActorContext {
                     "session_id".to_string(),
                     serde_json::Value::String(sid.clone()),
                 );
+            } else {
+                obj.remove("session_id"); // 앞서 쓴 사람의 세션이 지금 쓴 사람의 것으로 남지 않게 한다
             }
         }
     }
