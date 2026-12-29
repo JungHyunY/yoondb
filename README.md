@@ -1,6 +1,8 @@
 # YoonDB (`v0.5.0`)
 
-Single-file embedded Rust knowledge-graph DBMS, deterministic context compiler, multi-client local server, and zero-build **YoonDB Studio** web UI for AI agents, teams, and local LLMs.
+**AI 에이전트들이 함께 쓰는 기억.** A memory that AI agents share: your rules, decisions and facts in one file on your computer, handed to every agent when it needs them, and changed only with your approval.
+
+Inside: a single-file embedded Rust knowledge graph, a deterministic context compiler, a local multi-client server, and the zero-build **YoonDB Studio** web UI.
 
 ---
 
