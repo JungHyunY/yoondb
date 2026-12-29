@@ -170,6 +170,10 @@ fn main() {
         eprintln!("{}", usage_text());
         process::exit(1);
     }
+    if has_flag(&args, "--help") || has_flag(&args, "-h") {
+        println!("{}", usage_text());
+        return;
+    }
 
     let db_path = PathBuf::from(arg_value(&args, "--db").unwrap_or_else(|| "soul.ydb".to_string()));
     let branch = arg_value(&args, "--branch").unwrap_or_else(|| "main".to_string());
@@ -188,9 +192,6 @@ fn main() {
     match args[1].as_str() {
         "--version" | "-V" => {
             println!("yoondb {}", env!("CARGO_PKG_VERSION"));
-        }
-        "--help" | "-h" => {
-            println!("{}", usage_text());
         }
         "install-model" => match install_model(&args) {
             Ok(message) => println!("{message}"),

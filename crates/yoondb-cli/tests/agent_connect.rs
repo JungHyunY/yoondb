@@ -336,3 +336,14 @@ fn a_prompt_that_names_another_project_brings_its_entries_once() {
     assert!(ask("two", "synclink 봐줘").contains("rule-synclink-release"));
     assert_eq!(ask("three", "메모장 고쳐"), ask("four", "메모장 고쳐"));
 }
+
+#[test]
+fn help_after_a_command_only_prints_the_help() {
+    let pc = Computer::new("help");
+    let before = pc.files();
+    for args in [["serve", "--help"], ["compact", "-h"], ["connect", "--help"]] {
+        let output = pc.run("work", &args);
+        assert!(output.status.success() && text(&output).starts_with("Usage:"), "{args:?}: {}", text(&output));
+    }
+    assert_eq!(pc.files(), before);
+}
