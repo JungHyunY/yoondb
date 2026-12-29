@@ -1,7 +1,5 @@
 //! 에이전트에게 무엇을 넣을지 정하는 규칙. 입출력이 없다.
 
-use std::collections::HashSet;
-
 use serde_json::{json, Value};
 use yoondb_cli::agent::injection::*;
 
@@ -14,11 +12,11 @@ fn hit(id: &str, project: &str, title: &str, lexical: f64) -> Hit {
 }
 
 fn ids(prompt: &str, hits: &[Hit]) -> Vec<String> {
-    ids_with(prompt, hits, &HashSet::new())
+    ids_with(prompt, hits, |_| false)
 }
 
-fn ids_with(prompt: &str, hits: &[Hit], common: &HashSet<String>) -> Vec<String> {
-    related_entries(prompt, hits, common).iter().map(|h| h.node.id.clone()).collect()
+fn ids_with(prompt: &str, hits: &[Hit], is_common: impl Fn(&str) -> bool) -> Vec<String> {
+    related_entries(prompt, hits, is_common).iter().map(|h| h.node.id.clone()).collect()
 }
 
 fn claude(value: Value) -> HookInput {
@@ -101,13 +99,13 @@ fn a_word_that_many_entries_use_does_not_name_an_entry() {
         .enumerate()
         .map(|(i, title)| node(&format!("fact-{i}"), "*", title))
         .collect();
-    let common = common_words(&nodes, 0.3);
+    let common = |word: &str| is_common_word(word, &nodes, 0.3);
     let hits = [hit("fact-memory", "*", "공용 에이전트 메모리", 14.0), hit("fact-mac", "*", "맥북 에이전트", 14.0)];
-    assert!(ids_with("에이전트가 왜 그래?", &hits, &common).is_empty());
-    assert_eq!(ids_with("맥북에 에이전트 깔아줘", &hits, &common), ["fact-mac"]);
+    assert!(ids_with("에이전트가 왜 그래?", &hits, common).is_empty());
+    assert_eq!(ids_with("맥북에 에이전트 깔아줘", &hits, common), ["fact-mac"]);
 
     let own = [hit("decision-app-agent", "app", "에이전트 역할", 9.0)];
-    assert!(ids_with("에이전트가 왜 그래?", &own, &common).is_empty());
+    assert!(ids_with("에이전트가 왜 그래?", &own, common).is_empty());
 }
 
 #[test]
@@ -249,4 +247,13 @@ fn the_project_is_the_first_folder_below_the_connected_one() {
         assert_eq!(of(other_spelling.into()).as_deref(), Some("app"));
     }
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn a_common_word_is_counted_by_whole_words() {
+    let nodes = [node("fact-a", "app", "모델 정하기"), node("fact-b", "app", "새모델"), node("fact-c", "app", "remodel MODEL")];
+    let share = |word: &str, share: f64| is_common_word(word, &nodes, share);
+    assert!(share("모델", 0.3) && !share("모델", 0.34), "in one of the three");
+    assert!(share("model", 0.3) && !share("model", 0.34), "whole Latin words, in any case");
+    assert!(share("fact", 0.99));
 }

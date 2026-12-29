@@ -132,7 +132,8 @@ fn add(names: &mut Names, name: String, project: &str) {
     names.entry(name).or_default().insert(project.to_string());
 }
 
-fn vocabulary(nodes: &[Node]) -> Vocabulary {
+/// 소개 제목의 낱말은 `words`에 있는 것만 남긴다. 모두 남기면 항목 수만큼 본문을 뒤져야 한다.
+fn vocabulary(nodes: &[Node], words: &[String]) -> Vocabulary {
     let mut names = Vocabulary::default();
     for node in nodes.iter().filter(|n| n.project != GLOBAL_PROJECT && !n.project.is_empty()) {
         let project = node.project.as_str();
@@ -156,7 +157,7 @@ fn vocabulary(nodes: &[Node]) -> Vocabulary {
     names.written.retain(|name, _| is_long(name));
     names.spoken.retain(|_, projects| projects.len() <= MAX_SHARED);
     // 여러 프로젝트의 항목에 나오는 낱말은 어느 프로젝트의 이름도 아니다.
-    names.topics.retain(|word, _| is_long(word) && used_by(word, nodes).len() <= MAX_SHARED);
+    names.topics.retain(|word, _| is_long(word) && is_written(word, words) && used_by(word, nodes).len() <= MAX_SHARED);
     names
 }
 
@@ -182,8 +183,8 @@ fn is_written(name: &str, words: &[String]) -> bool {
 
 /// 지금 작업하는 프로젝트를 부르는 말은 빼고 본다.
 pub fn named_projects(prompt: &str, nodes: &[Node], current: &str) -> Named {
-    let names = vocabulary(nodes);
     let words: Vec<String> = chunks(prompt).map(str::to_lowercase).collect();
+    let names = vocabulary(nodes, &words);
     let written = |names: &'_ Names| -> BTreeSet<String> {
         let found = names.iter().filter(|(name, _)| is_written(name, &words)).map(|(_, projects)| projects);
         found.filter(|projects| !projects.contains(current)).flatten().cloned().collect()

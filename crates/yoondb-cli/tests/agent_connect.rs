@@ -120,6 +120,13 @@ impl Computer {
         String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     }
 
+    /// 사용자가 항목을 바로 저장한다.
+    fn commit(&self, nodes: Vec<Value>) {
+        ureq::post(&format!("http://127.0.0.1:{}/v1/commit", self.port))
+            .send_json(json!({ "actor_id": "tester", "actor_type": "user", "upsert_nodes": nodes }))
+            .unwrap();
+    }
+
     /// 에이전트가 새 항목 하나를 쓰고, 그 제안에 남은 세션 ID를 돌려준다.
     fn session_of_write(&self, bridge: &mut Child, id: &str, claimed: Option<&str>) -> Value {
         use std::io::{BufRead, BufReader, Write};
@@ -288,6 +295,23 @@ fn a_write_carries_the_session_the_agent_is_in_now() {
     bridge.wait().unwrap();
 }
 
+fn entry(id: &str, project: &str, title: &str) -> Value {
+    let node_type = if id.starts_with("rule") { "constraint" } else { "fact" };
+    json!({ "id": id, "node_type": node_type, "project": project, "title": title, "content": "내용", "user_said": "", "agent_added": "x" })
+}
+
+#[test]
+fn a_prompt_finds_the_oldest_of_many_entries() {
+    let mut pc = Computer::new("many");
+    pc.start_server();
+    assert!(pc.connect("work", &[]).status.success());
+    pc.commit(vec![entry("fact-synclink-overview", "synclink", "SyncLink: 원격 데스크톱")]);
+    pc.commit((0..1200).map(|i| entry(&format!("fact-app-{i}"), "app", &format!("항목 {i}"))).collect());
+    let input = json!({ "hook_event_name": "UserPromptSubmit", "session_id": "one", "cwd": pc.dir.join("work/app"), "prompt": "싱크링크 살펴봐" });
+    let output = pc.hook("claude", input);
+    assert!(output.contains("fact-synclink-overview"), "{output}");
+}
+
 #[test]
 fn a_prompt_that_names_another_project_brings_its_entries_once() {
     let mut pc = Computer::new("named");
@@ -298,11 +322,7 @@ fn a_prompt_that_names_another_project_brings_its_entries_once() {
         ("fact-synclink-overview", "synclink", "SyncLink: 원격 데스크톱"),
         ("rule-synclink-release", "synclink", "배포 전에 확인받기"),
     ] {
-        let node_type = if id.starts_with("rule") { "constraint" } else { "fact" };
-        let node = json!({ "id": id, "node_type": node_type, "project": project, "title": title, "content": "내용", "user_said": "", "agent_added": "x" });
-        ureq::post(&format!("http://127.0.0.1:{}/v1/commit", pc.port))
-            .send_json(json!({ "actor_id": "tester", "actor_type": "user", "upsert_nodes": [node] }))
-            .unwrap();
+        pc.commit(vec![entry(id, project, title)]);
     }
     let ask = |session: &str, prompt: &str| {
         let input = json!({ "hook_event_name": "UserPromptSubmit", "session_id": session, "cwd": pc.dir.join("work/app"), "prompt": prompt });

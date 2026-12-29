@@ -267,7 +267,7 @@ impl Hook<'_> {
         let found = self.memory.call_tool("ydb_query_hybrid", &query, self.agent.actor())?;
         let mut hits: Vec<Hit> = serde_json::from_str(&found).map_err(|e| e.to_string())?;
         hits.retain(|hit| RECALL_TYPES.contains(&hit.node.node_type.as_str()));
-        let related = related_entries(prompt, &hits, &common_words(nodes, COMMON_SHARE));
+        let related = related_entries(prompt, &hits, |word| is_common_word(word, nodes, COMMON_SHARE));
         let fresh: HashSet<String> =
             self.delivered().claim(related.iter().map(|hit| entry_key(&hit.node.id)).collect()).into_iter().collect();
         Ok(related
@@ -279,7 +279,7 @@ impl Hook<'_> {
     }
 
     fn active_nodes(&self) -> Result<Vec<Node>, String> {
-        let reply = self.memory.get("/v1/nodes?status=active&limit=500", Duration::from_secs(8))?;
+        let reply = self.memory.get("/v1/nodes?status=active&brief=true&limit=100000", Duration::from_secs(8))?;
         serde_json::from_str(&reply.text).map_err(|e| e.to_string())
     }
 

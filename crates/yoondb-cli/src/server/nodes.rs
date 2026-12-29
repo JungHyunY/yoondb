@@ -36,6 +36,9 @@ use super::commit::{default_branch, now_ms};
 use super::proposals::direct_change_error;
 use super::{AppState};
 
+/// 훅은 모든 항목을 봐야 흔한 단어와 작업별 규칙을 바르게 고른다.
+pub(crate) const MAX_LISTED: usize = 100_000;
+
 pub(super) fn node_to_api_json(node: &Node) -> Value {
     let kind_str = serde_json::to_value(node.node_type)
         .ok()
@@ -116,6 +119,18 @@ pub(super) fn node_to_api_json(node: &Node) -> Value {
     })
 }
 
+/// 글과 분류만. 항목이 많을 때 훅이 빨리 읽게 한다.
+fn node_to_brief_json(node: &Node) -> Value {
+    json!({
+        "id": node.id,
+        "project": node.project,
+        "kind": node.node_type,
+        "title": node.title,
+        "content": node.content,
+        "tags": node.tags,
+    })
+}
+
 pub(super) async fn handle_nodes(
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
@@ -152,7 +167,9 @@ pub(super) async fn handle_nodes(
         .get("limit")
         .and_then(|s| s.parse::<usize>().ok())
         .unwrap_or(100)
-        .min(500);
+        .min(MAX_LISTED);
+
+    let to_json = if params.get("brief").is_some_and(|v| v == "true") { node_to_brief_json } else { node_to_api_json };
 
     let snap_res = {
         let db = state.db.read().await;
@@ -178,7 +195,7 @@ pub(super) async fn handle_nodes(
         return (StatusCode::OK, Json(json!([]))).into_response();
     };
 
-    let mut items: Vec<(i64, u64, String, Value)> = Vec::new();
+    let mut items: Vec<(i64, Node)> = Vec::new();
     for node in snap.nodes.into_values() {
         let eff_status = effective_node_status(&node);
         if status_filter != "all" && eff_status != status_filter.as_str() {
@@ -215,12 +232,11 @@ pub(super) async fn handle_nodes(
             }
         }
         let priority = node_priority(&node);
-        let val = node_to_api_json(&node);
-        items.push((priority, node.updated_at_ms, node.id, val));
+        items.push((priority, node));
     }
 
-    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)));
-    let out: Vec<Value> = items.into_iter().take(limit).map(|(_, _, _, v)| v).collect();
+    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.updated_at_ms.cmp(&a.1.updated_at_ms)).then_with(|| a.1.id.cmp(&b.1.id)));
+    let out: Vec<Value> = items.iter().take(limit).map(|(_, node)| to_json(node)).collect();
     (StatusCode::OK, Json(out)).into_response()
 }
 

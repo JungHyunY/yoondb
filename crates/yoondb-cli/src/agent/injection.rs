@@ -1,6 +1,6 @@
 //! 에이전트의 컨텍스트에 무엇을 넣을지 정한다. 프로젝트 폴더의 `.git`을 읽는 것 말고는 입출력이 없다.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -83,32 +83,41 @@ fn name_of(node: &Node) -> String {
     format!("{} {} {}", node.title, node.id, node.tags.join(" "))
 }
 
-/// 전체 항목 중 share보다 많은 곳에 나오는 단어. "에이전트"처럼 흔한 말은 어느 항목도 가리키지 않는다.
-pub fn common_words(nodes: &[Node], share: f64) -> HashSet<String> {
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    for node in nodes {
-        for stem in stems_of(&format!("{} {}", name_of(node), node.content)) {
-            *counts.entry(stem).or_default() += 1;
+/// 이 단어를 쓰는 항목이 전체의 share보다 많은가. 항목이 많아도 빠르도록 본문을 단어로 나누지 않고 찾는다.
+pub fn is_common_word(stem: &str, nodes: &[Node], share: f64) -> bool {
+    let uses = |text: &str| has_stem(&text.to_ascii_lowercase(), stem);
+    let count = nodes.iter().filter(|n| uses(&n.content) || uses(&n.title) || uses(&n.id) || n.tags.iter().any(|tag| uses(tag))).count();
+    count as f64 > nodes.len() as f64 * share
+}
+
+/// `stems_of(text)`에 이 단어가 있는가. 글은 소문자여야 한다.
+fn has_stem(text: &str, stem: &str) -> bool {
+    let is_latin = |c: char| c.is_ascii_alphanumeric();
+    text.match_indices(stem).any(|(at, _)| {
+        let (before, after) = (text[..at].chars().next_back(), text[at + stem.len()..].chars().next());
+        if stem.starts_with(is_hangul) {
+            !before.is_some_and(is_hangul)
+        } else {
+            !before.is_some_and(is_latin) && !after.is_some_and(is_latin)
         }
-    }
-    let limit = nodes.len() as f64 * share;
-    counts.into_iter().filter(|(_, count)| *count as f64 > limit).map(|(stem, _)| stem).collect()
+    })
 }
 
 /// 질문이 항목을 가리키는가. 제목, id, 태그의 흔하지 않은 단어 하나 또는 본문의 영어 단어 둘이 질문에 있으면 그렇다고 본다.
-fn names_entry(prompt: &str, node: &Node, common: &HashSet<String>) -> bool {
+fn names_entry(prompt: &str, node: &Node, is_common: &impl Fn(&str) -> bool) -> bool {
     let project = squeeze(&node.project);
     // 프로젝트 이름은 그 프로젝트의 모든 항목에 붙으므로 어느 항목도 가리키지 않는다.
     let names: HashSet<String> = stems_of(&name_of(node)).into_iter().filter(|name| !project.contains(name.as_str())).collect();
-    if stems_of(prompt).iter().any(|stem| names.contains(stem) && !common.contains(stem)) {
+    if stems_of(prompt).iter().any(|stem| names.contains(stem) && !is_common(stem)) {
         return true;
     }
-    let mut latin = names.iter().filter(|name| name.is_ascii() && !common.contains(*name));
-    if latin.any(|name| words_of(prompt).iter().any(|word| is_spoken(name, word))) {
+    let words = words_of(prompt);
+    let is_heard = |name: &String| name.is_ascii() && words.iter().any(|word| is_spoken(name, word));
+    if names.iter().any(|name| is_heard(name) && !is_common(name)) {
         return true;
     }
     let content: HashSet<String> = words_of(&node.content).into_iter().collect();
-    let shared: HashSet<String> = words_of(prompt)
+    let shared: HashSet<String> = words
         .into_iter()
         .filter(|word| word.len() >= 4 && word.chars().all(|c| c.is_ascii_lowercase()) && content.contains(word))
         .collect();
@@ -117,14 +126,14 @@ fn names_entry(prompt: &str, node: &Node, common: &HashSet<String>) -> bool {
 
 /// 질문과 관련된 항목만 남긴다. 단어 점수는 질문이 길수록 커져서 그것만으로는 거를 수 없다.
 /// 공용 항목은 모든 프로젝트의 모든 질문과 비교되므로, 질문이 그 항목의 이름을 언급할 때만 넣는다.
-pub fn related_entries<'a>(prompt: &str, hits: &'a [Hit], common: &HashSet<String>) -> Vec<&'a Hit> {
+pub fn related_entries<'a>(prompt: &str, hits: &'a [Hit], is_common: impl Fn(&str) -> bool) -> Vec<&'a Hit> {
     hits.iter()
         .filter(|hit| match hit.semantic_score {
             Some(score) => score >= MIN_SEMANTIC,
             None => {
                 let score = hit.lexical_score.unwrap_or(0.0);
                 let is_strong = hit.node.project != GLOBAL_PROJECT && score >= STRONG_LEXICAL;
-                score >= MIN_LEXICAL && (is_strong || names_entry(prompt, &hit.node, common))
+                score >= MIN_LEXICAL && (is_strong || names_entry(prompt, &hit.node, &is_common))
             }
         })
         .take(MAX_RELATED)
